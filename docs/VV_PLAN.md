@@ -87,8 +87,9 @@ later than the requirement's own.
 | SCH-03, SCH-04 | U, I | Done refused without evidence or note where evidence is asked for; Problem and Not applicable refused without a note; several tasks saved together or not at all |
 | SCH-05 | U, I | Reschedule keeps ID and original date; reason required to move or cancel |
 | SCH-06 | U | Weekly sums equal the workbook's for all 26 weeks (total 5,902 minutes); warning at 241 |
-| SCH-07 | U, V | Generated 26 weeks satisfy every cadence rule and the cap; HV-10 |
+| SCH-07 | U, V | Generated 26 weeks satisfy every cadence rule and the cap; a rebuild replaces only open generated tasks; HV-10 |
 | SCH-08 | U | Coverage on series with known gaps |
+| SCH-10 | U, I | Added task gets a free ID and its week; reminder asked once and ended by the visit |
 | SCH-09 | U | Moving a visit proposes the linked checks; nothing moves without confirmation |
 | COL-01, COL-02, COL-08 | I, S, V | Each form submits its readings and finishes the task; laser lines of last time; CO₂ error against hand calculation; HV-06 |
 | COL-03 | U, I | Wrong unit, out of range, and empty fields |

@@ -101,8 +101,12 @@ def _limit_for(rules: Rules, series: Series, day: date) -> Record | None:
         )
         and (not r.data["channel"] or r.data["channel"] == series.channel)
     ]
+    # Of each place only the newest counts, and it may say that the limit has ended.
+    newest: dict[tuple[str, str], Record] = {}
+    for record in sorted(fits, key=lambda r: (r.data["effective"], r.seq)):
+        newest[record.data["asset"], record.data["channel"]] = record
     return max(
-        fits,
+        (r for r in newest.values() if not _ended(r)),
         key=lambda r: (bool(r.data["asset"]), bool(r.data["channel"]), r.data["effective"], r.seq),
         default=None,
     )
@@ -189,6 +193,8 @@ def limits_text(limit: Record) -> str:
     """Write a limit as a range."""
     low, high = limit.data["low"], limit.data["high"]
     unit = "% of the baseline" if limit.data["relative"] else str(limit.data["unit"])
+    if low is None and high is None:
+        return f"no limit any more ({limit.id})"
     if low is None or high is None:
         text = f"at least {low:g}" if high is None else f"at most {high:g}"
     else:
@@ -294,7 +300,7 @@ def withdraw(writer: Writer, record: Record, reason: str) -> Record:
 # ----------------------------------------------------------------------- limits
 
 
-def propose_limit(
+def set_limit(
     writer: Writer,
     metric: str,
     unit: str,
@@ -306,14 +312,28 @@ def propose_limit(
     relative: bool = False,
     source: str,
     effective: date,
+    reason: str = "",
+    passphrase: str = "",
 ) -> Record:
-    """Enter a specification limit; it counts once an approver has signed it (CTL-04)."""
-    if low is None and high is None:
+    """Set, change, or end a limit (CTL-04). Anyone can enter one.
+
+    It counts once an approver has signed it; an approver who gives the passphrase
+    signs in the same step. The limit before it is never changed: it keeps judging the
+    results taken while it was in force. Without any number the limit ends.
+    """
+    before = present_limit(writer, metric, asset, channel)
+    ends = low is None and high is None
+    if ends and before is None:
         raise RuleError("Give a lower or an upper limit.")
     if low is not None and high is not None and low >= high:
         raise RuleError("The lower limit must be below the upper one.")
-    if not metric or not source.strip():
+    if not metric or not (source.strip() or ends):
         raise RuleError("Give the value it applies to and the source of the limit.")
+    if before is not None:
+        if not reason.strip():
+            raise RuleError("Say why the limit changes.")
+        if effective.isoformat() < before.data["effective"]:
+            raise RuleError(f"The limit before it holds from {before.data['effective']}.")
     record_id = _next_id(writer, "limit", "LIM")
     data = {
         "id": record_id,
@@ -327,8 +347,11 @@ def propose_limit(
         "source": source.strip(),
         "effective": effective.isoformat(),
         "status": "Proposed",
+        "change": reason.strip() or None,
+        "replaces": before.id if before else None,
     }
-    return writer.put("limit", record_id, data, base=0)
+    record = writer.put("limit", record_id, data, base=0, reason=reason.strip())
+    return approve_limit(writer, record, passphrase, own=True) if passphrase else record
 
 
 def approve_limit(writer: Writer, record: Record, passphrase: str, *, own: bool = False) -> Record:
@@ -337,6 +360,64 @@ def approve_limit(writer: Writer, record: Record, passphrase: str, *, own: bool 
         raise RuleError(f"{record.id} cannot be approved.")
     changes = {"status": "Approved"}
     return signing.sign(writer, record, changes, "limit approved", passphrase, own=own)
+
+
+def _same_place(record: Record, metric: str, asset: str, channel: str) -> bool:
+    data = record.data
+    return (data["metric"], data["asset"], data["channel"]) == (metric, asset, channel.strip())
+
+
+def present_limit(reader: Reader, metric: str, asset: str, channel: str) -> Record | None:
+    """Return the newest signed limit for exactly this value and place, unless it ended."""
+    signed = [
+        r
+        for r in reader.all("limit")
+        if _same_place(r, metric, asset, channel)
+        and r.data["status"] == "Approved"
+        and signing.signature(reader, r)
+    ]
+    newest = max(signed, key=lambda r: (r.data["effective"], r.seq), default=None)
+    return None if newest is None or _ended(newest) else newest
+
+
+def _ended(limit: Record) -> bool:
+    return limit.data["low"] is None and limit.data["high"] is None
+
+
+def limits_in_force(reader: Reader, day: date) -> list[Record]:
+    """Return the signed limits that judge a result taken on a day."""
+    found: dict[tuple[str, str, str], Record] = {}
+    for record in sorted(rules(reader).limits, key=lambda r: (r.data["effective"], r.seq)):
+        if record.data["effective"] <= day.isoformat():
+            found[record.data["metric"], record.data["asset"], record.data["channel"]] = record
+    return [r for r in found.values() if not _ended(r)]
+
+
+def limit_history(reader: Reader) -> list[dict[str, Any]]:
+    """Return every setting and change of a limit, newest first."""
+    every = {r.id: r for r in reader.all("limit")}
+    rows = []
+    for record in every.values():
+        first = reader.history("limit", record.id)[0]
+        before = every.get(str(record.data.get("replaces")))
+        rows.append(
+            {
+                "Entered": first.at[:16].replace("T", " "),
+                "By": first.person,
+                "ID": record.id,
+                "Value": record.data["metric"],
+                "Instrument": record.data["asset"] or "all",
+                "Channel or line": record.data["channel"] or "all",
+                "Before": limits_text(before) if before else "none",
+                "New": limits_text(record),
+                "From": record.data["effective"],
+                "Source": record.data["source"],
+                "Why": record.data.get("change") or "",
+                "State": record.data["status"],
+                "Signature": signing.describe(reader, record),
+            }
+        )
+    return sorted(rows, key=lambda r: (r["Entered"], r["ID"]), reverse=True)
 
 
 # ---------------------------------------------------------------- qualification

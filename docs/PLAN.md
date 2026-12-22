@@ -129,7 +129,8 @@ corrections add a revision and the original stays readable.
 | SCH-04 | Tasks shall be finished from one list with an outcome (Done, Problem, Deferred, Not applicable) and an optional note. Done shall need an image file, a photo, a reading, or a note where the forms file asks for evidence; Problem and Not applicable shall always need a note. | M | M1 | UN-02, UN-10 |
 | SCH-05 | The system shall let a task be rescheduled or cancelled with a reason, or deferred, keeping its ID and original due date. | M | M1 | UN-01, UN-10 |
 | SCH-06 | The system shall show planned, actual, and reserve minutes per week against the cap (240 by default), and warn before a change takes a week over it. | M | M1 | UN-01 |
-| SCH-07 | The system shall generate a schedule for a new period from tier and cadence rules, for review and approval before use. | M | M3 | UN-01 |
+| SCH-07 | The system shall generate a schedule from tier and cadence rules, which can be changed on a page, for a new period or in place of the open tasks of the present one, for review and approval before use. Finished tasks, repeats, service, validation, and tasks added by hand shall stay. | M | M3 | UN-01 |
+| SCH-10 | Tasks shall be added by hand on a page. A service that was done but whose visit is not recorded shall be pointed out and can be made a task, which ends when the visit is recorded. | M | M4 | UN-01, UN-07 |
 | SCH-08 | The system shall report cadence coverage per asset and test: last done, next due, and gaps longer than the required interval. | S | M3 | UN-01, UN-14 |
 | SCH-09 | When a service visit date changes, the system shall propose moving the linked before and after checks with it. | S | M3 | UN-07, UN-01 |
 
@@ -180,7 +181,7 @@ corrections add a revision and the original stays readable.
 | CTL-01 | The system shall show a Levey-Jennings chart per metric and configuration (asset, objective, mode, channel, preset, reference lot), with mean, ±1/2/3 SD, approved specification limits, and events. | M | M3 | UN-04 |
 | CTL-02 | The system shall judge every series by PSFWidget's Westgard rules, carried over from its code at a recorded commit and tested to give the same baseline and the same answers. | M | M3 | UN-04, UN-05 |
 | CTL-03 | The system shall create a baseline from selected independent sessions (20 by default), record exclusions with reasons, and keep it **Provisional** until a named approver freezes it. | M | M3 | UN-05 |
-| CTL-04 | Statistical limits and specification limits shall be separate; specification limits shall need an approver, a source, and an effective date, and none shall ship by default. | M | M3 | UN-05 |
+| CTL-04 | Statistical limits and specification limits shall be separate; specification limits shall be entered and changed by users on a page, for any reading or result, and count once an approver has signed them. Each needs a source and an effective date. Every setting and change shall stay on record with person, time, old and new value, and reason. None shall ship by default. | M | M3 | UN-05 |
 | CTL-05 | Re-baselining shall need a documented reason and a bridging record, and shall keep the earlier baseline. | M | M3 | UN-05, UN-10 |
 | CTL-06 | Every result shall carry one assessment: Baseline, Pass, Warning, Fail, Invalid, or Pending. Missing, insufficient, or unapproved-limit data shall be Baseline, Invalid, or Pending, never Pass or Fail. | M | M3 | UN-05, UN-13 |
 | CTL-07 | Results of a method that is not yet qualified shall be labelled "not for release decisions" wherever they appear. | M | M3 | UN-05, UN-15 |
@@ -552,6 +553,9 @@ Consequences for this plan:
 | Where may training on photos happen? | Offline at the facility; no real photos are uploaded to development | COL-13, D-12 |
 | May `rrdb`'s shared-use code be reused under MIT? | Yes | D-09 |
 | Where do the widgets run (question 6)? | On a workstation away from the microscopes, so that access is not blocked | D-14, UN-18, ANA-05, ANA-13, NFR-14 |
+| Can the workstation read the image folder on the network drive, and write backups there (question 6)? | Yes | ANA-05, ANA-13; how images get from each microscope to the drive is still open |
+| Which limits exist (question 11)? | They are entered in the hub by its users, with a record of when they are set and changed | CTL-04 |
+| How is the SP8 service of 2026-12-17 recorded? | As a task for now; all tasks and the schedule may have to be rebuilt | SCH-07, SCH-10 |
 | SNR and SBR of BPAE (question 10) | MicrotubuleWidget's definitions | ANA-08, [source review](SOURCE_REVIEW.md) F-05 |
 
 ### 8.2 Open
@@ -572,9 +576,8 @@ Question numbers are kept when others are answered.
 
 **Before M2**
 
-6. **Analysis workstation:** may its widget backups go to a folder on the
-   network drive, and can it read the image folder there? How do images get
-   from each microscope to the drive now: saved there directly, or copied?
+6. **Images to the drive:** how do images get from each microscope to the
+   network drive now: saved there directly, or copied?
 7. **Exact IDs:** the hub asks once which instrument each widget ID is, so no
    list is needed. Is the Axioplan the same instrument as the Zeiss THC widefield? On
    which microscope is the Mai Tai?
@@ -585,8 +588,6 @@ Question numbers are kept when others are answered.
 
 9. **Staff time:** how many hours outside the weekly 240 minutes are
    available for review and validation (§6.1)?
-11. **Limits:** which specification limits exist today (power, CO₂, grid,
-    temperature), and from which source?
 12. **Retention:** how long are records and raw images kept, and by whose
     policy?
 

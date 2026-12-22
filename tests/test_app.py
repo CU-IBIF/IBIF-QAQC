@@ -452,10 +452,11 @@ def use(app: AppTest, kind: str, label: str) -> Any:
 @pytest.mark.req("REC-11", "REC-12", "CTL-04", "DEV-04", "DEV-05", "DEV-07")
 def test_an_approver_signs_on_the_pages(folder: DataFolder) -> None:
     app = show("registers.show")
-    assert any("There are none to begin with" in c.value for c in app.caption)
+    assert any("No limit is in force" in i.value for i in app.info)
+    use(app, "selectbox", "Value").select("Laser power").run()
     use(app, "number_input", "At most").set_value(0.5).run()
     use(app, "text_input", "Source").input("facility decision").run()
-    press(app, "Enter limit")
+    press(app, "Set limit")
     assert any("needs an approver" in c.value for c in show("registers.show").caption)
 
     app = show("pages.settings")
@@ -474,6 +475,17 @@ def test_an_approver_signs_on_the_pages(folder: DataFolder) -> None:
     press(app, "Approve LIM-001")
     app = show("registers.show")
     assert not any(b.label.startswith("Approve LIM") for b in app.button)
+    # An approver who changes it signs in the same step; both values stay on record.
+    use(app, "selectbox", "Value").select("Laser power").run()
+    assert use(app, "number_input", "At most").value == 0.5
+    use(app, "number_input", "At most").set_value(0.8).run()
+    use(app, "text_input", "Why it changes").input("new laser").run()
+    use(app, "text_input", "Your signing passphrase; it").input("correct horse").run()
+    press(app, "Change limit")
+    app = show("registers.show")
+    tables = [d.value for d in app.dataframe if "Before" in d.value]
+    assert tables[0]["Before"].tolist() == ["at most 0.5 mW (LIM-001)", "none"]
+    assert tables[0]["Why"].tolist() == ["new laser", ""]
 
     session = Session(folder.home)
     data = {"id": "DEV-1", "asset": "FAC", "task": "Q05-01", "trigger": "leak"}

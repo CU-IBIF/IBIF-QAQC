@@ -9,7 +9,7 @@ from typing import Any
 from ibifqa.services import signing
 from ibifqa.services.control import Judged, Overview, title
 from ibifqa.services.registers import same_instrument, visited
-from ibifqa.services.schedule import RuleError, due, is_open, reschedule
+from ibifqa.services.schedule import RuleError, add, due, finish, is_open, reschedule
 from ibifqa.services.status import CHECKS
 from ibifqa.store.records import Reader, Record, Writer
 
@@ -24,6 +24,10 @@ FIELDS = ("report", "changes", "effect", "criterion")
 def record_visit(writer: Writer, service: Record, day: date, report: str, today: date) -> Record:
     """Record that a visit took place; its evidence is collected from the tasks around it."""
     visited(writer, service, day, report, today)
+    same = same_instrument(writer, service.id)
+    for task in writer.all("task"):
+        if task.data.get("reminder") == "visit" and task.data["asset"] in same and is_open(task):
+            finish(writer, task, today, note=f"visit of {day} recorded")
     key = f"{service.id}-{day.isoformat()}"
     data: dict[str, Any] = {
         "asset": service.id,
@@ -35,6 +39,42 @@ def record_visit(writer: Writer, service: Record, day: date, report: str, today:
         "released": None,
     }
     return writer.put(VISIT, key, data, base=0)
+
+
+def unrecorded(reader: Reader) -> list[Record]:
+    """Return finished service tasks whose visit nobody has recorded."""
+    known = [(v.data["asset"], _day(v)) for v in reader.all(VISIT)]
+    entries = {r.id for r in reader.all("service")}
+    reminded = {t.data.get("reminder_of") for t in reader.all("task")}
+    found = []
+    for task in reader.all("task"):
+        done = str(task.data.get("completed") or "")[:10]
+        if task.data.get("reminder") or task.data["code"] != "MFG":
+            continue
+        if task.data["status"] != "Done" or not done:
+            continue
+        same = same_instrument(reader, task.data["asset"])
+        near = any(a in same and abs(d - date.fromisoformat(done)) <= NEAR for a, d in known)
+        if same & entries and not near and task.id not in reminded:
+            found.append(task)
+    return found
+
+
+def remind(writer: Writer, tasks: Sequence[Record], day: date) -> None:
+    """Add a task for each visit that still has to be recorded; recording it ends the task."""
+    for task in tasks:
+        done = str(task.data["completed"])[:10]
+        text = f"Record the service visit of {done} ({task.id}) on the Service page"
+        add(
+            writer,
+            task.data["asset"],
+            "MFG",
+            day,
+            text,
+            5,
+            reminder="visit",
+            reminder_of=task.id,
+        )
 
 
 def update(writer: Writer, visit: Record, texts: dict[str, str | None]) -> Record:

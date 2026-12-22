@@ -41,6 +41,7 @@ from ibifqa.services import (
     schedule,
     signing,
     status,
+    visits,
 )
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
@@ -93,6 +94,7 @@ def today(ctx: Context) -> None:
         cells[2].metric("Planned this week", f"{week.planned:.0f} of {week.cap:.0f} min")
         cells[3].metric("Recorded this week", f"{week.actual:.0f} min")
     _loose_ends(ctx)
+    _visits_to_record(ctx, now)
     shown = wanted([*groups.overdue, *groups.today, *groups.this_week])
     more = st.toggle(f"Show later tasks too ({len(wanted(groups.later))})")
     if more:
@@ -110,6 +112,22 @@ def today(ctx: Context) -> None:
     tasks += put_off
     if tasks:
         _change_task(ctx, tasks)
+
+
+def _visits_to_record(ctx: Context, now: date) -> None:
+    """Point out services that were done but not recorded, and make them tasks."""
+    found = visits.unrecorded(ctx.reader)
+    if not found:
+        return
+    names = ", ".join(f"{t.data['asset']} ({t.id})" for t in found)
+    left, right = st.columns([4, 1], vertical_alignment="center")
+    left.info(f"Service done, but the visit is not recorded: {names}.")
+    if right.button("Add to tasks", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+        "reminders",
+        lambda w: visits.remind(w, found, now),
+        "Added to the tasks. Recording the visit on the Service page finishes them.",
+    ):
+        st.rerun()
 
 
 def _loose_ends(ctx: Context) -> None:

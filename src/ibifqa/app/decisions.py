@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from ibifqa.app.context import PROBLEMS, Context
-from ibifqa.services import control, results, signing, status
+from ibifqa.services import collect, control, results, signing, status
 from ibifqa.store.records import Record, Writer
 
 Sign = Callable[[Writer, str, bool], Any]
@@ -220,37 +220,60 @@ def methods(ctx: Context) -> None:
 # ----------------------------------------------------------------------- limits
 
 
+def _limit_values(ctx: Context) -> dict[str, tuple[str, str]]:
+    """Return what a limit can be set for: ID, name, and unit; the facility's readings first."""
+    found: dict[str, tuple[str, str]] = {}
+    for form in ctx.forms().forms.values():
+        for asked in (form.get("lines", {}), form.get("readings", {})):
+            found |= {str(k): (str(k), str(u)) for k, u in asked.items()}
+    found[collect.CO2_ERROR] = (collect.CO2_ERROR, "pp")
+    metrics = results.load_metrics(ctx.config("metrics.yaml"))
+    return found | {m.id: (m.name, m.unit) for m in metrics.values()}
+
+
 def limits(ctx: Context) -> None:
-    """Show, enter, and approve specification limits."""
-    records = ctx.reader.all("limit")
-    st.caption(
-        "Only a signed limit counts. There are none to begin with: a limit needs a source, "
-        "such as a manufacturer's specification or a decision of the facility."
-    )
-    if records:
+    """Show the limits in force, change them, and show every change so far."""
+    try:
+        values = _limit_values(ctx)
+    except PROBLEMS as exc:
+        st.error(str(exc))
+        return
+    today = date.today()
+    present = control.limits_in_force(ctx.reader, today)
+    if present:
         st.dataframe(
             pd.DataFrame(
                 [
                     {
-                        "ID": r.id,
-                        "Value": r.data["metric"],
+                        "Value": values.get(r.data["metric"], (r.data["metric"],))[0],
                         "Instrument": r.data["asset"] or "all",
                         "Channel or line": r.data["channel"] or "all",
                         "Limit": control.limits_text(r),
-                        "From": r.data["effective"],
+                        "Since": r.data["effective"],
                         "Source": r.data["source"],
-                        "State": r.data["status"],
-                        "Signature": signing.describe(ctx.reader, r),
                     }
-                    for r in records
+                    for r in present
                 ]
             ),
             hide_index=True,
         )
-    for record in (r for r in records if r.data["status"] == "Proposed"):
-        _approve_limit(ctx, record)
-    with st.expander("Enter a limit"):
-        _new_limit(ctx)
+    else:
+        st.info("No limit is in force, so no result can fail.")
+    for record in ctx.reader.all("limit"):
+        if record.data["status"] == "Proposed":
+            _approve_limit(ctx, record)
+    st.subheader("Set or change a limit")
+    _set_limit(ctx, values)
+    history = control.limit_history(ctx.reader)
+    if history:
+        st.subheader("Every change")
+        for row in history:
+            row["Value"] = values.get(row["Value"], (row["Value"],))[0]
+        st.dataframe(pd.DataFrame(history), hide_index=True)
+        st.caption(
+            "A change never touches the limit before it, which still judges the results "
+            "taken while it was in force."
+        )
 
 
 def _approve_limit(ctx: Context, record: Record) -> None:
@@ -263,45 +286,77 @@ def _approve_limit(ctx: Context, record: Record) -> None:
             lambda w, passphrase, own: control.approve_limit(w, record, passphrase, own=own),
             own=signing.made_by_me(ctx.reader, record, ctx.actor.account),
         )
+        if st.button("Give it up", key=f"drop.{record.id}", disabled=ctx.blocked) and ctx.save(
+            f"limit {record.id}",
+            lambda w: control.withdraw(w, record, "given up before approval"),
+            f"{record.id} was given up.",
+        ):
+            st.rerun()
 
 
-def _new_limit(ctx: Context) -> None:
-    try:
-        metrics = results.load_metrics(ctx.config("metrics.yaml"))
-        forms = ctx.forms()
-    except PROBLEMS as exc:
-        st.error(str(exc))
-        return
-    units = {m.id: (m.name, m.unit) for m in metrics.values()}
-    for form in forms.forms.values():
-        for asked in (form.get("readings", {}), form.get("lines", {})):
-            units |= {str(k): (str(k), str(u)) for k, u in asked.items()}
-    units |= {"CO2 as-found error": ("CO2 as-found error", "pp")}
-    chosen = str(st.selectbox("Value", list(units), format_func=lambda i: units[i][0]))
-    unit = units[chosen][1]
-    left, right = st.columns(2)
+def _set_limit(ctx: Context, values: dict[str, tuple[str, str]]) -> None:
+    left, middle, right = st.columns(3)
+    chosen = str(left.selectbox("Value", list(values), format_func=lambda i: values[i][0]))
+    unit = values[chosen][1]
     assets = ["", *(r.id for r in ctx.reader.all("asset"))]
-    asset = left.selectbox("Instrument", assets, format_func=lambda a: a or "all")
+    asset = str(middle.selectbox("Instrument", assets, format_func=lambda a: a or "all") or "")
     channel = right.text_input("Channel or laser line (empty for all)")
-    relative = st.checkbox(f"In percent of the baseline, not in {unit or 'the value itself'}")
-    low = left.number_input("At least", value=None, format="%g")
-    high = right.number_input("At most", value=None, format="%g")
-    source = st.text_input("Source")
-    effective = st.date_input("In force from", date.today())
-    if st.button("Enter limit", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+    before = control.present_limit(ctx.reader, chosen, asset, channel)
+    data = before.data if before else {}
+    key = f"{chosen}.{asset}.{channel}.{before.id if before else ''}"
+    if before:
+        st.caption(f"Now: {control.limits_text(before)}, from {data['effective']}.")
+    low = left.number_input("At least", value=data.get("low"), format="%g", key=f"low.{key}")
+    high = middle.number_input("At most", value=data.get("high"), format="%g", key=f"high.{key}")
+    kinds = [False, True]
+    relative = right.selectbox(
+        "In",
+        kinds,
+        index=kinds.index(bool(data.get("relative"))),
+        format_func=lambda r: "% of the baseline" if r else unit or "the value itself",
+        key=f"relative.{key}",
+    )
+    source = left.text_input(
+        "Source",
+        data.get("source", ""),
+        placeholder="manufacturer, protocol, facility decision",
+        key=f"source.{key}",
+    )
+    effective = middle.date_input("In force from", date.today(), key=f"from.{key}")
+    reason = right.text_input("Why it changes", key=f"why.{key}") if before else ""
+    me = ctx.reader.get("person", ctx.actor.account.lower())
+    signs = signing.role(me) == "Approver" and signing.has_passphrase(
+        ctx.reader, ctx.actor.account
+    )
+    passphrase = ""
+    if signs:
+        passphrase = st.text_input(
+            "Your signing passphrase; it is then in force at once", type="password"
+        )
+    elif not signing.approvers(ctx.reader):
+        st.caption("It will wait for an approver. Nobody is named yet; see **Settings**.")
+    else:
+        st.caption("It will wait for an approver's signature.")
+    if st.button(
+        "Change limit" if before else "Set limit", disabled=ctx.blocked, help=ctx.why
+    ) and ctx.save(
         "limit",
-        lambda w: control.propose_limit(
+        lambda w: control.set_limit(
             w,
             chosen,
             unit,
-            asset=str(asset or ""),
+            asset=asset,
             channel=channel,
             low=low,
             high=high,
-            relative=relative,
+            relative=bool(relative),
             source=source,
             effective=effective,
+            reason=reason,
+            passphrase=passphrase,
         ),
-        "The limit was entered. It counts once an approver has signed it.",
+        "The limit was saved." if passphrase else "The limit was saved and waits for a signature.",
     ):
         st.rerun()
+    if before:
+        st.caption("Empty both numbers to end the limit.")

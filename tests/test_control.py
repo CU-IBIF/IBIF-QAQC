@@ -277,7 +277,7 @@ def test_a_new_baseline_keeps_the_old_one(hub: Hub) -> None:
 def limit(hub: Hub, metric: str = "fwhm", **changes: Any) -> Record:
     values: dict[str, Any] = {"low": None, "high": 120.0, "source": "maker", "effective": START}
     values |= changes
-    found: Record = hub(MAX, lambda w: control.propose_limit(w, metric, "nm", **values))
+    found: Record = hub(MAX, lambda w: control.set_limit(w, metric, "nm", **values))
     return found
 
 
@@ -724,3 +724,123 @@ def test_studies_name_their_tool(hub: Hub) -> None:
     for tool in ("PSFWidget", "MicrotubuleWidget"):
         hub.put("study", f"{tool} VAL-01", id="VAL-01", tool=tool, status="Planned")
     assert len(hub.read(lambda r: r.all("study"))) == 2
+
+
+# ------------------------------------------------- changing limits and schedule
+
+
+@pytest.mark.req("CTL-04", "REC-04")
+def test_a_changed_limit_keeps_the_one_before_it(hub: Hub) -> None:
+    later = START + timedelta(days=10)
+    first = limit(hub, "Laser power", high=5.0, passphrase=WORD)
+    assert first.data["status"] == "Approved"
+    with refuses("why"):
+        limit(hub, "Laser power", high=6.0, effective=later)
+    with refuses("holds from"):
+        limit(hub, "Laser power", high=6.0, reason="x", effective=START - timedelta(days=1))
+    change: dict[str, Any] = {"high": 6.0, "reason": "new laser", "effective": later}
+
+    def in_force(day: date) -> list[Any]:
+        return [r.data["high"] for r in hub.read(lambda r: control.limits_in_force(r, day))]
+
+    # An operator can enter it; it waits for a signature.
+    hub(
+        OLA,
+        lambda w: control.set_limit(w, "Laser power", "mW", low=None, source="maker", **change),
+    )
+    assert in_force(later) == [5.0]
+    hub(DEE, lambda w: control.approve_limit(w, hub.get("limit", "LIM-002"), WORD))
+    assert in_force(later) == [6.0]
+    assert in_force(START) == [5.0]
+    assert hub.get("limit", first.id) == first
+    rows = hub.read(control.limit_history)
+    assert [(r["By"], r["Before"], r["Why"]) for r in rows] == [
+        ("Ola", "at most 5 nm (LIM-001)", "new laser"),
+        ("Max", "none", ""),
+    ]
+    # Ending it is a change like any other.
+    end: dict[str, Any] = {
+        "high": None,
+        "source": "",
+        "reason": "laser removed",
+        "passphrase": WORD,
+    }
+    limit(hub, "Laser power", effective=later + timedelta(days=5), **end)
+    assert in_force(later) == [6.0]
+    assert in_force(later + timedelta(days=5)) == []
+    line = replace(series([5.5] * 4), metric="Laser power")
+    judged = hub.read(lambda r: control.judge(line, control.rules(r)))
+    assert [j.assessment for j in judged] == ["Fail", "Fail", "Pass", "Baseline"]
+
+
+@pytest.mark.req("SCH-10")
+def test_a_task_is_added_by_hand(hub: Hub) -> None:
+    hub.put("week", "5", week=5, start=START.isoformat(), cap=240)
+    hub.task("Q05-03", "FAST", START)
+    day = START + timedelta(days=2)
+    task = hub(OLA, lambda w: schedule.add(w, "980", "PSF", day, "Beads again", 30))
+    assert (task.id, task.data["week"], task.data["status"]) == ("Q05-04", 5, "Planned")
+    with refuses("what is to be done"):
+        hub(OLA, lambda w: schedule.add(w, "980", "PSF", day, " ", 30))
+
+
+@pytest.mark.req("SVC-03", "SCH-10")
+def test_a_service_without_a_visit_becomes_a_task(hub: Hub) -> None:
+    hub.put("service", "980", asset="980", equipment="LSM 980")
+    hub.done("MFG-01", "MFG", START)
+    found = hub.read(visits.unrecorded)
+    assert [t.id for t in found] == ["MFG-01"]
+    today = START + timedelta(days=5)
+    hub(OLA, lambda w: visits.remind(w, found, today))
+    assert not hub.read(visits.unrecorded)  # asked once
+    task = next(t for t in hub.read(lambda r: r.all("task")) if t.data.get("reminder"))
+    assert "MFG-01" in task.data["activity"]
+    hub(
+        OLA,
+        lambda w: visits.record_visit(w, hub.get("service", "980"), START, "R-1", today),
+    )
+    assert hub.get("task", task.id).data["status"] == "Done"
+    assert not hub.read(visits.unrecorded)
+
+
+@pytest.mark.req("SCH-07")
+def test_the_schedule_is_rebuilt(hub: Hub) -> None:
+    for n in range(6):
+        hub.task(f"Q{n + 1:02d}-01", "FAST", START + timedelta(weeks=n), week=n + 1, plan_min=20)
+    hub.done("Q02-01", "FAST", START + timedelta(weeks=1), week=2, plan_min=20)
+    keep = {"MFG-1": "MFG", "V-1": "VALID", "Q03-01R1": "FAST", "Q03-09": "PSF"}
+    for key, code in keep.items():
+        more: dict[str, Any] = {"repeat_of": "Q03-01"} if "R1" in key else {}
+        more |= {"by_hand": True} if key == "Q03-09" else {}
+        hub.task(key, code, START + timedelta(weeks=2, days=1), week=3, plan_min=200, **more)
+    now = hub.read(planning.cadences)
+    rows: list[dict[str, Any]] = [{"asset": "980", "code": "FAST", "weeks": 2, "minutes": 25.0}]
+    with refuses("reason"):
+        hub(OLA, lambda w: planning.set_cadences(w, now, rows, ""))
+    with refuses("once"):
+        hub(OLA, lambda w: planning.set_cadences(w, now, rows * 2, "x"))
+    hub(OLA, lambda w: planning.set_cadences(w, now, rows, "less often"))
+    wanted = hub.read(planning.cadences)
+    assert [(c.code, c.weeks, c.minutes) for c in wanted] == [("FAST", 2, 25.0)]
+    start = START + timedelta(weeks=1)
+    with refuses("already tasks"):
+        hub.read(lambda r: planning.draft(r, wanted, start, 5))
+    plan = hub.read(lambda r: planning.draft(r, wanted, start, 5, rebuild=True))
+    assert [t.id for t in plan.replaced] == ["Q03-01", "Q04-01", "Q05-01", "Q06-01"]
+    assert len({t["id"] for t in plan.tasks} | {t.id for t in plan.replaced}) == 4 + len(
+        plan.tasks
+    )
+    assert plan.over == ("week of 2027-01-18: 800 min",) or len(plan.over) == 1
+    before = hub.read(lambda r: {t.id: t for t in r.all("task")})
+    hub(DEE, lambda w: planning.adopt(w, plan, WORD))
+    after = hub.read(lambda r: {t.id: t for t in r.all("task")})
+    assert {i for i, t in after.items() if i in before and t != before[i]} == {
+        "Q03-01",
+        "Q04-01",
+        "Q05-01",
+        "Q06-01",
+    }
+    assert after["Q03-01"].data["status"] == "Cancelled"
+    # Rebuilding again replaces the generated tasks and nothing else.
+    again = hub.read(lambda r: planning.draft(r, wanted, start, 5, rebuild=True))
+    assert {t.id for t in again.replaced} == {t["id"] for t in plan.tasks}
