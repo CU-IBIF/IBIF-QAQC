@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
-REQ = re.compile(r"^(AST|SCH|COL|ANA|CTL|DEV|SVC|STU|REC|REP|NFR)-\d{2}$")
+REQ = re.compile(r"^(AST|SCH|COL|ANA|CTL|DEV|SVC|STU|REC|SHR|REP|NFR)-\d{2}$")
 METHODS = {"U", "I", "S", "V", "R"}
 METHOD_NAMES = "U unit, I integration, S system, V validation, R review"
 
