@@ -15,7 +15,7 @@
 #
 # references: which entry of the Materials register each reading is made with, so
 #   that nobody has to type it. A reading made with an expired or pending one is
-#   marked.
+#   marked. The widgets are listed with the slide their images are made of.
 #
 # "PRE MAITAI" is used for PRE tasks of the MAITAI; "PRE" for all others.
 #
@@ -59,6 +59,8 @@ references:
   Grid scale error Y: GRID-01
   CO2 independent reference: CO2-REF
   CO2 as-found error: CO2-REF
+  PSFWidget: PSF-01
+  MicrotubuleWidget: BPAE-01
 
 plausible:
   "%": [-100, 100]

@@ -150,6 +150,12 @@ def clean_note(text: str) -> str:
     return "-".join(re.split(r"[\s_-]+", _RESERVED.sub(" ", text).strip(" .-_"))).strip(".-")
 
 
+def task_in_name(name: str) -> str | None:
+    """Return the task ID a file name starts with, whether or not there is such a task."""
+    match = _TASK.match(name)
+    return match[1].upper() if match else None
+
+
 def _files(path: Path) -> list[Path]:
     """Return the files of an entry: itself, or everything in a folder."""
     return sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]

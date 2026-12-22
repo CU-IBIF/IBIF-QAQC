@@ -12,9 +12,9 @@ together the operating protocol, the six-month workbook,
 each person's computer and shares one data folder on the network drive, with one
 person editing at a time.
 
-> **Status:** milestone M1 is in progress, for trying out only. Nothing is
+> **Status:** milestones M1 and M2 are built, for trying out only. Nothing is
 > validated. The workbook and the existing QC remain the official record until
-> the hub is validated (M6). See [what M1 still needs](docs/STATUS.md).
+> the hub is validated (M6). See [what is still needed](docs/STATUS.md).
 
 | Document | Content |
 |---|---|
@@ -48,6 +48,9 @@ Day to day:
 - **Tasks without images.** On **Today**, choose an outcome: Done, Problem,
   Deferred, or Not applicable. A note is needed only for a problem, for
   Not applicable, or if a check has nothing else to show.
+- **Widget results.** **Results** lists what PSFWidget and MicrotubuleWidget
+  measured, each with its task. Press **File**; the values go into the workbook's
+  sheets by themselves. Set the folder with their backups on **Settings** once.
 - **Readings** (power, grid, CO₂, laser). Fill in the task on **Forms**.
 - **Problems.** The outcome Problem opens an entry on **Problems**. Say there what
   was done, plan a repeat if needed, and close it.

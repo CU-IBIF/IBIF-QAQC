@@ -1,0 +1,330 @@
+"""The Results page: results of the widgets, filed under their tasks."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from ibifqa.adapters import widgets
+from ibifqa.app.context import PROBLEMS, Context
+from ibifqa.services import people, results
+from ibifqa.shared.files import sha256
+from ibifqa.store.records import Writer
+
+NOT_QUALIFIED = "Not for release decisions: these methods are not validated yet."
+
+
+@st.cache_data(show_spinner="Reading the widgets' results…", max_entries=50)
+def _read(path: str, stamp: tuple[int, int]) -> widgets.Results | str:
+    """Read a backup once; ``stamp`` makes a changed file count as new."""
+    try:
+        return widgets.read_apart(Path(path))
+    except widgets.BackupError as exc:
+        return str(exc)
+
+
+def folders(ctx: Context) -> list[Path]:
+    """Return the folders that hold the widgets' backups."""
+    return [Path(p) for p in people.setting(ctx.reader, results.FOLDERS, [])]
+
+
+def show(ctx: Context) -> None:
+    """Show new results with the task each belongs to, and what was filed before."""
+    st.title("Results")
+    try:
+        metrics = _metrics(ctx)
+    except PROBLEMS as exc:
+        st.error(str(exc))
+        return
+    backups: list[widgets.Results] = []
+    new, past, pairs = st.tabs(["New", "History", "SR and non-SR"])
+    with new:
+        _new(ctx, metrics, backups)
+    with past:
+        _history(ctx, metrics, backups)
+    with pairs:
+        st.caption(
+            f"{NOT_QUALIFIED} **SR / non-SR** is the workbook's ratio: below 1 is sharper. "
+            "**Non-SR / SR** is MicrotubuleWidget's improvement factor: above 1 is sharper. It "
+            "compares matched segments, so it is not exactly the inverse."
+        )
+        rows = results.ratios(ctx.reader)
+        if rows:
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+        else:
+            st.info("No pairs yet.")
+
+
+def _metrics(ctx: Context) -> dict[str, results.Metric]:
+    own = ctx.folder.home / "config" / "metrics.yaml"
+    return results.load_metrics(own if own.exists() else None)
+
+
+def _new(ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets.Results]) -> None:
+    """Read the backups into ``backups`` and offer what is new in them."""
+    where = folders(ctx)
+    if not where:
+        st.info("Choose the folders with the widgets' backups on the **Settings** page first.")
+        return
+    try:
+        found, problems = widgets.sources(where)
+        said = widgets.delivery(where)
+    except OSError as exc:
+        st.error(f"The result folders cannot be read: {exc}")
+        return
+    for source in found:
+        try:
+            status = source.path.stat()
+        except OSError as exc:
+            problems.append(f"{source.path.name} cannot be read: {exc}")
+            continue
+        read = _read(str(source.path), (status.st_mtime_ns, status.st_size))
+        if isinstance(read, str):
+            problems.append(read)
+        else:
+            backups.append(read)
+    for text in problems:
+        st.error(text)
+    _computers(found, said)
+    unknown = sorted(
+        {
+            s["instrument_id"]
+            for b in backups
+            for s in b.sessions
+            if results.asset_of(ctx.reader, s["instrument_id"]) is None
+        }
+    )
+    if unknown:
+        _map(ctx, unknown)
+    waiting = [n for n in results.pending(ctx.reader, backups) if n.asset is not None]
+    if waiting:
+        _file(ctx, waiting, backups, metrics)
+    elif not unknown:
+        st.success("Every result is filed." if found else "There are no backups yet.")
+    count = results.to_refresh(ctx.reader, backups)
+    if count:
+        st.write(f"{count} filed result(s) were changed in a widget, or can now be paired.")
+        if st.button("Take over", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+            "refresh results",
+            lambda w: results.refresh(w, backups),
+            f"{count} result(s) were updated.",
+        ):
+            st.rerun()
+
+
+def _computers(found: list[widgets.Source], said: list[widgets.Row]) -> None:
+    """Point out computers that stopped delivering or reported errors."""
+    for source in results.late(found, datetime.now(UTC)):
+        st.warning(f"{source.path.parent}: the newest backup is from {source.made:%d %b %Y}.")
+    for entry in said:
+        if entry["errors"]:
+            st.warning(
+                f"{entry['folder']}: {entry['errors']} error(s) in the last run "
+                f"({entry['overall']})."
+            )
+
+
+def _map(ctx: Context, unknown: list[str]) -> None:
+    """Ask once which instrument each new ID stands for."""
+    st.write("**Which instrument is this?** Asked once for each.")
+    try:
+        catalogue = ctx.catalogue()
+    except PROBLEMS as exc:
+        st.error(str(exc))
+        return
+    names = {a.id: a.name for a in catalogue.assets.values()}
+    names |= {r.id: str(r.data["name"]) for r in ctx.reader.all("asset")}
+    options = list(names)
+    for instrument in unknown:
+        guess = results.guess_asset(instrument, catalogue)
+        left, right = st.columns([3, 1], vertical_alignment="bottom")
+        chosen = left.selectbox(
+            f"`{instrument}` in the widget",
+            options,
+            index=options.index(guess) if guess in options else None,
+            format_func=lambda i: f"{i} · {names[i]}",
+            key=f"map.{instrument}",
+        )
+        pressed = right.button(
+            "Save",
+            key=f"map.save.{instrument}",
+            disabled=ctx.blocked or chosen is None,
+            help=ctx.why,
+        )
+        if pressed and ctx.save(
+            f"instrument {instrument}",
+            _assign(instrument, str(chosen), options),
+            f"{instrument} is {chosen}.",
+        ):
+            st.rerun()
+
+
+def _assign(instrument: str, asset: str, options: list[str]) -> Callable[[Writer], None]:
+    return lambda writer: results.map_instrument(writer, instrument, asset, options)
+
+
+def _file(
+    ctx: Context,
+    waiting: list[results.New],
+    backups: list[widgets.Results],
+    metrics: dict[str, results.Metric],
+) -> None:
+    tasks = sorted(t.id for t in ctx.reader.all("task"))
+    st.subheader(f"New: {len(waiting)}")
+    table = pd.DataFrame(
+        [
+            {
+                "file": n.certain,
+                "name": n.data["file_name"],
+                "task": n.task,
+                "why": n.why,
+                "asset": n.asset,
+                "day": results.taken(n.data),
+                "result": _short(n.data, metrics),
+                "mode": n.data["mode"],
+            }
+            for n in waiting
+        ]
+    )
+    edited = st.data_editor(
+        table,
+        hide_index=True,
+        disabled=["day", "asset", "mode", "name", "result", "why"],
+        column_config={
+            "file": st.column_config.CheckboxColumn("File it"),
+            "day": st.column_config.DateColumn("Taken", format="D MMM"),
+            "asset": "Instrument",
+            "mode": "Mode",
+            "name": "Image",
+            "result": "Result",
+            "task": st.column_config.SelectboxColumn("Task", options=tasks),
+            "why": st.column_config.TextColumn("Why this task", width="medium"),
+        },
+        key="results." + str(hash(tuple(n.data["uuid"] for n in waiting))),
+    )
+    rows = edited.to_dict("records")
+    chosen = [
+        (n.data, str(r["task"]) if isinstance(r["task"], str) else "")
+        for n, r in zip(waiting, rows, strict=True)
+        if r["file"]
+    ]
+    try:
+        forms = ctx.forms()
+    except PROBLEMS as exc:
+        st.error(str(exc))
+        return
+    st.caption("The values also go into the workbook's sheets; nothing has to be copied.")
+    if st.button(
+        f"File {len(chosen)} result(s)",
+        type="primary",
+        disabled=ctx.blocked or not chosen,
+        help=ctx.why,
+    ) and ctx.save(
+        "file results",
+        lambda w: results.file_sessions(w, chosen, backups, metrics, forms),
+        f"{len(chosen)} result(s) were filed.",
+    ):
+        st.rerun()
+
+
+def _short(session: widgets.Row, metrics: dict[str, results.Metric]) -> str:
+    """Return the main values of a session in one line."""
+    parts = []
+    for channel in session["channels"]:
+        shown = [f"{channel['accepted']} accepted"]
+        for name in ("fwhm_x_um", "fwhm_z_um", "lateral_width_mean"):
+            value = channel["metrics"].get(name, {}).get(metrics[name].value)
+            if value is not None:
+                shown.append(f"{metrics[name].name} {value:.3g} {metrics[name].unit}")
+        parts.append(", ".join(shown))
+    if results.failed(session):
+        parts.append("outside the widget's limits")
+    if session["excluded"]:
+        parts.append(f"excluded: {session['excluded']}")
+    return "; ".join(parts)
+
+
+def _history(
+    ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets.Results]
+) -> None:
+    chosen = st.selectbox("Value", list(metrics), format_func=lambda i: metrics[i].name)
+    metric = metrics[chosen]
+    st.caption(f"{metric.definition}. {metric.caveat}".rstrip(". ") + f". {NOT_QUALIFIED}")
+    found = results.series(ctx.reader, metric)
+    if not found:
+        st.info("No results yet.")
+        return
+    _report(ctx, backups)
+    st.write("Results that differ in what is shown here are never put together.")
+    for one in found:
+        parts = [one.asset, one.objective, one.mode, one.channel]
+        parts += [f"lot {one.lot}" if one.lot else "lot unknown", one.settings]
+        parts += [f"definition v{one.version}, analysis {one.analysis}"]
+        st.write("**" + " · ".join(p for p in parts if p) + "**")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Taken": p.day,
+                        f"{metric.name} ({metric.unit})" if metric.unit else metric.name: p.value,
+                        "Task": p.task,
+                        "Excluded": p.excluded,
+                    }
+                    for p in one.points
+                ]
+            ),
+            hide_index=True,
+        )
+
+
+def _report(ctx: Context, backups: list[widgets.Results]) -> None:
+    """Find and check the widget's report of one image (ANA-11)."""
+    sessions = ctx.reader.all(results.SESSION)
+    names = sorted({str(r.data["file_name"]) for r in sessions})
+    chosen = st.selectbox("Widget report of", names, index=None, placeholder="Choose an image")
+    if chosen is None:
+        return
+    try:
+        found = widgets.reports(folders(ctx), chosen)
+        approvals = [a for b in backups for a in b.approvals]
+        for path in found:
+            good, text = widgets.signature(path, sha256(path), approvals)
+            icon = {True: ":material/verified:", False: ":material/error:", None: ""}[good]
+            st.write(f"{icon} **{path.name}**: {text}")
+            st.download_button(
+                f"Save a copy of {path.name}", path.read_bytes(), path.name, key=f"report.{path}"
+            )
+    except OSError as exc:
+        st.error(f"The reports cannot be read: {exc}")
+        return
+    if not found:
+        st.info("No report with this image's name is in the result folders.")
+
+
+def setting(ctx: Context) -> None:
+    """Choose where the widgets' backups are."""
+    st.subheader("Widget results")
+    current = "\n".join(map(str, folders(ctx)))
+    typed = st.text_area(
+        "Folders with the backups and reports of PSFWidget and MicrotubuleWidget, one per line",
+        current,
+    )
+    wanted = [line.strip() for line in typed.splitlines() if line.strip()]
+    if st.button(
+        "Save result folders",
+        disabled=ctx.blocked or wanted == current.splitlines(),
+        help=ctx.why,
+    ):
+        missing = [p for p in wanted if not Path(p).is_dir()]
+        if missing:
+            st.error(f"Cannot be reached: {', '.join(missing)}")
+        elif ctx.save(
+            "result folders",
+            lambda w: people.set_setting(w, results.FOLDERS, wanted, "changed in Settings"),
+            "The result folders were saved. The hub only reads them.",
+        ):
+            st.rerun()

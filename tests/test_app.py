@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -176,7 +177,7 @@ def test_server_answers_only_this_computer(tmp_path: Path) -> None:
 
 
 PAGE = """
-from ibifqa.app import context, filing, lenses, pages, registers
+from ibifqa.app import context, filing, lenses, pages, registers, results
 from ibifqa.services import people
 from ibifqa.shared import home
 folder = home.open_home(home.local_root())
@@ -410,3 +411,31 @@ def test_upgrade_is_offered(folder: DataFolder, monkeypatch: pytest.MonkeyPatch)
     assert app.title[0].value == "Upgrade"
     press(app, "Upgrade now")
     assert app.title[0].value == "Today"
+
+
+@pytest.mark.req("ANA-04", "AST-02", "REC-06", "NFR-06")
+def test_results_are_filed(folder: DataFolder, tmp_path: Path) -> None:
+    add_task(folder, "Q05-06", "PSF")
+    add_task(folder, "Q05-08", "PAIR")
+    assert "Choose the folders" in show("results.show").info[0].value
+    source = Path(__file__).with_name("data") / "widgets"
+    shutil.copytree(source, tmp_path / "backups")
+    (tmp_path / "backups" / "other_20270101T000000Z.sqlite").write_text("x")
+    app = show("pages.settings")
+    next(t for t in app.text_area).input(str(tmp_path / "backups")).run()
+    press(app, "Save result folders")
+    app = show("results.show")
+    assert "sha256 file is missing" in app.error[0].value
+    press(app, "Save")  # the instrument is suggested from its name
+    assert "zeiss-lsm980 is 980" in app.success[0].value
+    app = show("results.show")
+    press(app, "File 3 result(s)")
+    app = show("results.show")
+    assert any("New: 1" in s.value for s in app.subheader)
+    with folder.read() as reader:
+        assert len(reader.all("widget_session")) == 3
+        assert len(reader.all("bpae")) == 1
+    app = show("pages.data")
+    app.text_input[0].input("Q05-08 airyscan").run()
+    assert not app.exception
+    assert "2 found" in " ".join(c.value for c in app.caption)

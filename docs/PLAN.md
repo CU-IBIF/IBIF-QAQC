@@ -388,7 +388,7 @@ the move and the record, the page finds the file and offers to record it.
 | **Forms** | Operator | Readings of the few tasks that have some |
 | **Photo inbox** | Operator | New photos with suggestions, confirm or correct, unidentified photos |
 | **Objectives** | Operator, manager | List per microscope with reference photos; add one from its photos |
-| **Results inbox** | Operator, reviewer | New widget sessions, proposed task match, late PCs |
+| **Results** | Operator, reviewer | New widget sessions with their proposed task, late PCs; history by comparable series; widget reports; SR and non-SR pairs |
 | **Trends** | Manager | Levey-Jennings charts, baselines, events |
 | **Weekly review** | Reviewer | Queue, missing evidence, sign the review |
 | **Problems** | Operator, manager | Deviations: opened by the outcome Problem, state changes, repeats, release |
@@ -546,9 +546,11 @@ Question numbers are kept when others are answered.
 **Before M2**
 
 6. **Is PSFWidget or MicrotubuleWidget running on any acquisition PC now**,
-   and may its backups go to the network drive? Which PC is first?
-7. **Exact IDs:** which widget instrument ID each asset
-   uses. Is the Axioplan the same instrument as the Zeiss THC widefield? On
+   and may its backups go to the network drive? Which PC is first? Until this is
+   known, the hub does not start analyses itself (ANA-05); the widgets already
+   do that on a schedule.
+7. **Exact IDs:** the hub asks once which instrument each widget ID is, so no
+   list is needed. Is the Axioplan the same instrument as the Zeiss THC widefield? On
    which microscope is the Mai Tai?
 8. **File formats** from the ImageXpress, Olympus TIRF, and widefield systems:
    the widgets read ND2, LIF, CZI, and TIFF only.

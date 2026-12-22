@@ -17,6 +17,7 @@ import streamlit as st
 from ibifqa.adapters import workbook
 from ibifqa.adapters.layout import BY_KIND, SHEETS, Type
 from ibifqa.app import filing
+from ibifqa.app import results as result_page
 from ibifqa.app.context import PROBLEMS, Context, flash, sessions
 from ibifqa.photos.catalogue import FACILITY, Catalogue
 from ibifqa.photos.engraving import read_barrel
@@ -30,7 +31,7 @@ from ibifqa.photos.inbox import (
     read_photo,
     with_text,
 )
-from ibifqa.services import collect, people, problems, registers, schedule
+from ibifqa.services import collect, people, problems, registers, results, schedule
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
 from ibifqa.shared.files import copy_to_temp, create_only
@@ -567,7 +568,11 @@ def _view(photo: Photo, catalogue: Catalogue, point: str) -> str:
 def data(ctx: Context) -> None:
     """Import and export the workbook, correct records, and show the history."""
     st.title("Data")
-    load, save, fix, past = st.tabs(["Import", "Export", "Correct a record", "History"])
+    find, load, save, fix, past = st.tabs(
+        ["Search", "Import", "Export", "Correct a record", "History"]
+    )
+    with find:
+        _search(ctx)
     with load:
         _import(ctx)
     with save:
@@ -584,6 +589,30 @@ def data(ctx: Context) -> None:
         _correct(ctx)
     with past:
         _history(ctx)
+
+
+def _search(ctx: Context) -> None:
+    """Find records by any words in them (REC-06)."""
+    text = st.text_input(
+        "Find", placeholder="Task, instrument, lot, person, status, date (2026-12), …"
+    )
+    if not text.strip():
+        st.caption("All words must be in the record. Results are newest first.")
+        return
+    found = results.search(ctx.reader, text)
+    titles = {s.kind: s.name for s in SHEETS}
+    rows = [
+        {
+            "Kind": titles.get(r.kind, r.kind.replace("_", " ").capitalize()),
+            "Record": line,
+            "By": r.person,
+            "On": r.at[:10],
+        }
+        for r, line in found
+    ]
+    st.caption(f"{len(rows)} found" + (" (the newest are shown)" if len(rows) == 200 else ""))
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
 
 
 def _import(ctx: Context) -> None:
@@ -756,6 +785,7 @@ def settings(ctx: Context) -> None:
                 st.rerun()
 
     filing.setting(ctx)
+    result_page.setting(ctx)
 
     st.subheader("Snapshots")
     current = people.setting(ctx.reader, "snapshot_folder", "")

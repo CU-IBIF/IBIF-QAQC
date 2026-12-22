@@ -97,8 +97,11 @@ def flash(text: str, kind: str = "success") -> None:
 
 def show_flash() -> None:
     """Show messages left by the previous run."""
-    for kind, text in st.session_state.pop("flash", []):
-        (st.warning if kind == "warning" else st.success)(text)
+    # The container stays when the messages go; otherwise what follows would move up
+    # and tabs would jump back to their first one.
+    with st.container():
+        for kind, text in st.session_state.pop("flash", []):
+            (st.warning if kind == "warning" else st.success)(text)
 
 
 @st.cache_resource(show_spinner=False)
