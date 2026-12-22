@@ -12,6 +12,7 @@ import pytest
 
 from ibifqa.adapters.widgets import read_backup
 from ibifqa.services import imagefiles, results
+from ibifqa.services.selftest import SAMPLES
 from ibifqa.shared import jobs
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
@@ -19,7 +20,7 @@ from ibifqa.shared.jobs import Job
 from ibifqa.shared.locks import Session, SharedError
 from ibifqa.store.records import Writer
 
-BEADS = Path(__file__).with_name("data") / "widgets" / "beads_20270109T020000Z.sqlite"
+BEADS = SAMPLES / "beads_20270109T020000Z.sqlite"
 
 
 def widget(folder: Path, body: str) -> Job:

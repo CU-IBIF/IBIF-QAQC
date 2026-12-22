@@ -1,6 +1,6 @@
 """Results of the widgets, read from backups the widgets themselves wrote.
 
-``tests/data/widgets`` is made by ``tools/widget_samples.py`` from simulated images.
+``src/ibifqa/samples`` is made by ``tools/widget_samples.py`` from simulated images.
 """
 
 from __future__ import annotations
@@ -23,12 +23,13 @@ from ibifqa.adapters.workbook import EXTRA
 from ibifqa.photos.catalogue import Catalogue
 from ibifqa.services import collect, results
 from ibifqa.services.schedule import RuleError
+from ibifqa.services.selftest import SAMPLES
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
 from ibifqa.shared.locks import Session
 from ibifqa.store.records import Record, Writer
 
-DATA = Path(__file__).with_name("data") / "widgets"
+DATA = SAMPLES
 BEADS = DATA / "beads_20270109T020000Z.sqlite"
 PAIRS = DATA / "pairs_20270109T020000Z.sqlite"
 ANN = Actor("Ann", "ann", "PC1")

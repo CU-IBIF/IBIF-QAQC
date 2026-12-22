@@ -1,4 +1,4 @@
-"""Command line: ``ibifqa app``, ``ibifqa restore``, ``ibifqa photos ...``."""
+"""Command line: ``ibifqa app``, ``selftest``, ``race``, ``compare``, ``restore``, ``photos``."""
 
 from __future__ import annotations
 
@@ -141,6 +141,86 @@ def _restore(args: argparse.Namespace, _: Catalogue) -> int:
     return 0
 
 
+def _selftest(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.reports.render import to_html, to_pdf
+    from ibifqa.services import selftest
+    from ibifqa.shared.files import atomic_write
+    from ibifqa.shared.identity import account_name
+
+    for folder in filter(None, (args.drive, args.snapshots, args.out)):
+        if not folder.is_dir():
+            raise ValueError(f"{folder} is not a folder that can be reached")
+    checks = selftest.run(args.drive, args.snapshots)
+    for check in checks:
+        print(
+            f"{'ok    ' if check.passed else 'FAILED'}  {check.part}  {check.name}: {check.detail}"
+        )
+    report = selftest.report(checks, args.drive, account_name())
+    mark = "From the command line. Run it on the Settings page to have it signed."
+    if args.out:
+        name = f"{report.id}_{datetime.now():%Y%m%d-%H%M%S}"
+        atomic_write(args.out / f"{name}.html", to_html(report, mark))
+        atomic_write(args.out / f"{name}.pdf", to_pdf(report, mark))
+        print(f"written to {args.out / name}.pdf")
+    failed = sum(not c.passed for c in checks)
+    print(f"{len(checks)} checks, {failed} failed")
+    return 1 if failed else 0
+
+
+def _race(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.services.selftest import race
+    from ibifqa.shared.folder import MARKER, DataFolder
+    from ibifqa.shared.home import local_root
+
+    home = args.folder
+    if not home.is_dir():
+        raise ValueError(f"{home} is not a folder that can be reached")
+    if not any(home.iterdir()):
+        DataFolder.create(home, local_root())
+        print("Made a test folder. Start the same command on the other computers now.")
+    if not (home / MARKER).exists():
+        raise ValueError(f"{home} is not empty; use a new folder for this test")
+    with DataFolder(home, local_root()).read() as reader:
+        if reader.all("task") or reader.all("race_done"):
+            raise ValueError(f"{home} has been used; choose a new, empty folder")
+    try:
+        print(race(home, args.computers, args.saves, 1800))
+    except AssertionError as exc:
+        print(f"FAILED: {exc}")
+        return 1
+    return 0
+
+
+def _compare(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.adapters.workbook import WorkbookError
+    from ibifqa.services import compare, control
+    from ibifqa.services.results import load_metrics
+    from ibifqa.shared.files import atomic_write
+    from ibifqa.shared.folder import DataFolder
+    from ibifqa.shared.home import local_root
+
+    names = (args.first.name, args.second.name)
+    try:
+        if args.second.is_dir():
+            with DataFolder(args.second, local_root()).read() as reader:
+                own = args.second / "config" / "metrics.yaml"
+                metrics = load_metrics(own if own.exists() else None)
+                filled = control.for_export(reader, control.overview(reader, metrics))
+                found = compare.with_hub(args.first, reader, filled)
+        else:
+            found = compare.compare(args.first, args.second)
+    except WorkbookError as exc:
+        raise ValueError(str(exc)) from None
+    for text in found.unread:
+        print(f"warning: {text}")
+    for d in found.differences if not args.csv else ():
+        print(f"{d.sheet}  {d.row}  {d.column or 'whole row'}: {d.first!r} / {d.second!r}")
+    if args.csv:
+        atomic_write(args.csv, compare.differences_csv(found, names))
+    print(f"{len(found.differences)} differences")
+    return 1 if found.differences or found.unread else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser."""
     parser = argparse.ArgumentParser(prog="ibifqa", description="IBIF QA Hub")
@@ -153,6 +233,23 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("snapshot", type=Path, help="folder of one snapshot")
     restore.add_argument("folder", type=Path, help="an existing, empty folder")
     restore.set_defaults(run=_restore, catalogue=None)
+    check = groups.add_parser("selftest", help="check this installation and its drives")
+    check.add_argument(
+        "drive", type=Path, help="a folder on the shared drive; nothing is left there"
+    )
+    check.add_argument("--snapshots", type=Path, help="a folder on the drive for snapshots")
+    check.add_argument("--out", type=Path, help="folder for the record as HTML and PDF")
+    check.set_defaults(run=_selftest, catalogue=None)
+    racing = groups.add_parser("race", help="save from several computers at once, as a test")
+    racing.add_argument("folder", type=Path, help="the same new, empty folder on each computer")
+    racing.add_argument("--computers", type=int, default=2)
+    racing.add_argument("--saves", type=int, default=50, help="saves of each computer")
+    racing.set_defaults(run=_race, catalogue=None)
+    differ = groups.add_parser("compare", help="compare two workbooks, or one with the hub")
+    differ.add_argument("first", type=Path, help="a workbook")
+    differ.add_argument("second", type=Path, help="another workbook, or the data folder")
+    differ.add_argument("--csv", type=Path, help="write the differences to this file")
+    differ.set_defaults(run=_compare, catalogue=None)
     forget = groups.add_parser("reset-password", help="remove a forgotten Settings password")
     forget.add_argument("folder", type=Path, help="the data folder")
     forget.set_defaults(run=_reset_password, catalogue=None)

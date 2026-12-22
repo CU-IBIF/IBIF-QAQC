@@ -22,6 +22,7 @@ from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.photos.synthetic import render, save
 from ibifqa.services import collect, people, schedule
 from ibifqa.services.schedule import RuleError
+from ibifqa.services.selftest import SAMPLES
 from ibifqa.shared import home as homes
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
@@ -177,7 +178,8 @@ def test_server_answers_only_this_computer(tmp_path: Path) -> None:
 
 
 PAGE = """
-from ibifqa.app import decisions, plan, context, filing, lenses, pages, registers, results
+from ibifqa.app import context, decisions, filing, lenses, pages
+from ibifqa.app import plan, registers, reporting, results
 from ibifqa.services import people
 from ibifqa.shared import home
 folder = home.open_home(home.local_root())
@@ -418,7 +420,7 @@ def test_results_are_filed(folder: DataFolder, tmp_path: Path) -> None:
     add_task(folder, "Q05-06", "PSF")
     add_task(folder, "Q05-08", "PAIR")
     assert "Choose the folders" in show("results.show").info[0].value
-    source = Path(__file__).with_name("data") / "widgets"
+    source = SAMPLES
     shutil.copytree(source, tmp_path / "backups")
     (tmp_path / "backups" / "other_20270101T000000Z.sqlite").write_text("x")
     app = show("pages.settings")
@@ -552,3 +554,32 @@ def test_trends_and_baseline(folder: DataFolder) -> None:
     app = show("results.show")
     assert any("BL-001, provisional" in m.value for m in app.markdown)
     assert any("needs an approver" in c.value for c in app.caption)
+
+
+@pytest.mark.req("REP-04", "REP-06", "REP-03", "REC-09", "SCH-10")
+def test_reports_files_and_new_tasks_on_the_pages(folder: DataFolder) -> None:
+    app = show("reporting.show")
+    press(app, "Show")
+    press(app, "Issue")
+    app = show("reporting.show")
+    issued = [d.value for d in app.dataframe if "Revision" in d.value]
+    assert issued[0]["Revision"].tolist() == [1]
+    press(app, "Show")
+    assert any("Issued before as revision 1" in i.value for i in app.info)
+    press(app, "Issue")
+    assert "Say why" in app.error[0].value
+
+    app = show("pages.data")
+    press(app, "Check all files now")
+    app = show("pages.data")
+    assert any("All were there" in s.value for s in app.success)
+
+    session = Session(folder.home)
+    asset = {"id": "FAC", "name": "Facility", "tier": "A"}
+    folder.change(session, ANN, "x", lambda w: w.put("asset", "FAC", asset, base=0))
+    session.stop()
+    app = show("plan.show")
+    use(app, "text_input", "What is to be done").input("Look at the filter").run()
+    press(app, "Add task")
+    with folder.read() as reader:
+        assert "Look at the filter" in {t.data.get("activity") for t in reader.all("task")}

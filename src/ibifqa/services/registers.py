@@ -11,6 +11,7 @@ from typing import Any
 
 from ibifqa.adapters.layout import BY_KIND
 from ibifqa.adapters.workbook import convert
+from ibifqa.services import integrity
 from ibifqa.services.schedule import RuleError, is_open
 from ibifqa.store.records import Reader, Record, Writer
 
@@ -271,6 +272,8 @@ def attention(reader: Reader, today: date) -> list[str]:
                 lines.append(f"{record.id} expired on {due}")
             elif due <= today + timedelta(days=SOON_DAYS):
                 lines.append(f"{record.id} expires on {due}")
+    if text := integrity.reminder(reader, today):
+        lines.append(text)
     return lines
 
 

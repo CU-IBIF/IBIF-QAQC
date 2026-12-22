@@ -1,9 +1,9 @@
-"""Write the widget backups that the tests read (``tests/data/widgets``).
+"""Write the widget backups that the tests read (``src/ibifqa/samples``).
 
 Needs PSFWidget and MicrotubuleWidget; the hub itself does not. All images are
 simulated. Run it again when the hub is to support a new widget version::
 
-    python tools/widget_samples.py tests/data/widgets
+    python tools/widget_samples.py src/ibifqa/samples
 """
 
 from __future__ import annotations

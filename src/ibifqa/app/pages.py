@@ -7,18 +7,20 @@ import csv
 import io
 import tempfile
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
+from ibifqa import __version__
 from ibifqa.adapters import workbook
 from ibifqa.adapters.layout import BY_KIND, SHEETS, Type
 from ibifqa.app import filing
 from ibifqa.app import results as result_page
 from ibifqa.app.context import PROBLEMS, Context, flash, sessions
+from ibifqa.app.decisions import sign_box
 from ibifqa.photos.catalogue import FACILITY, Catalogue
 from ibifqa.photos.engraving import read_barrel
 from ibifqa.photos.identify import pair_tops, suggest
@@ -31,14 +33,18 @@ from ibifqa.photos.inbox import (
     read_photo,
     with_text,
 )
+from ibifqa.reports import issue
 from ibifqa.services import (
     collect,
+    compare,
     control,
+    integrity,
     people,
     problems,
     registers,
     results,
     schedule,
+    selftest,
     signing,
     status,
     visits,
@@ -46,6 +52,7 @@ from ibifqa.services import (
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
 from ibifqa.shared.files import copy_to_temp, create_only
+from ibifqa.shared.identity import computer_name
 from ibifqa.shared.locks import SharedError, read_events
 from ibifqa.store.records import Record, StoreError
 
@@ -596,8 +603,8 @@ def _view(photo: Photo, catalogue: Catalogue, point: str) -> str:
 def data(ctx: Context) -> None:
     """Import and export the workbook, correct records, and show the history."""
     st.title("Data")
-    find, load, save, fix, past = st.tabs(
-        ["Search", "Import", "Export", "Correct a record", "History"]
+    find, load, save, both, files, fix, past = st.tabs(
+        ["Search", "Import", "Export", "Compare", "Check files", "Correct a record", "History"]
     )
     with find:
         _search(ctx)
@@ -614,10 +621,113 @@ def data(ctx: Context) -> None:
             ctx.session.events.add("export", version=ctx.reader.version(), rows=counts)
             name = f"IBIF_QA_{date.today():%Y%m%d}_v{ctx.reader.version()}.xlsx"
             st.download_button(f"Save {name}", content, name)
+    with both:
+        _compare(ctx)
+        _sample(ctx)
+    with files:
+        _check_files(ctx)
     with fix:
         _correct(ctx)
     with past:
         _history(ctx)
+
+
+def _compare(ctx: Context) -> None:
+    """Compare a workbook with the hub, or with another workbook (REP-03)."""
+    st.write("What differs, by task ID. Nothing is changed.")
+    left, right = st.columns(2)
+    first = left.file_uploader("Workbook", type="xlsx", key="compare.first")
+    second = right.file_uploader(
+        "Other workbook (empty: compare with the hub)", type="xlsx", key="compare.second"
+    )
+    if first is None or not st.button("Compare"):
+        return
+    names = (first.name, second.name if second else "Hub")
+    if names[0] == names[1]:
+        names = (f"{names[0]} (left)", f"{names[1]} (right)")
+    with tempfile.TemporaryDirectory() as folder, st.spinner("Comparing…"):
+        one, two = Path(folder) / "first.xlsx", Path(folder) / "second.xlsx"
+        one.write_bytes(first.getvalue())
+        try:
+            if second:
+                two.write_bytes(second.getvalue())
+                found = compare.compare(one, two, names)
+            else:
+                filled = control.for_export(ctx.reader, ctx.overview())
+                found = compare.with_hub(one, ctx.reader, filled)
+        except workbook.WorkbookError as exc:
+            st.error(str(exc))
+            return
+    for text in found.unread:
+        st.warning(text)
+    if not found.differences:
+        st.success(f"No differences in {sum(a for a, _ in found.rows.values())} rows.")
+        return
+    st.write(f"**{len(found.differences)} differences**")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                (d.sheet, d.row, d.column or "whole row", d.first, d.second)
+                for d in found.differences
+            ],
+            columns=["Sheet", "Row", "Column", *names],
+        ),
+        hide_index=True,
+    )
+    st.download_button(
+        "Differences as CSV, with a column to explain each",
+        compare.differences_csv(found, names),
+        f"differences_{date.today():%Y%m%d}.csv",
+        on_click="ignore",
+    )
+
+
+def _sample(ctx: Context) -> None:
+    """Draw records for a second person to check against their source (HV-03)."""
+    with st.expander("Draw a sample to check against the sources"):
+        left, middle, right = st.columns(3)
+        start = left.date_input("First day", date.today() - timedelta(days=27))
+        end = middle.date_input("Last day", date.today())
+        wanted = int(right.number_input("Records", 1, 500, 30))
+        # Fixed by the records and dates, so that nobody can draw until it looks good.
+        seed = ctx.reader.last_seq()
+        rows = compare.sample(ctx.reader, start, end, wanted, seed)
+        st.write(f"{len(rows)} records, drawn with number {seed}.")
+        st.download_button(
+            "Sample as CSV",
+            compare.sample_csv(rows),
+            f"sample_{start}_{end}_{seed}.csv",
+            disabled=not rows,
+            on_click="ignore",
+        )
+
+
+def _check_files(ctx: Context) -> None:
+    """Read all stored files again and compare them with their hashes (REC-09)."""
+    last = integrity.last_check(ctx.reader)
+    if last is None:
+        st.write("The stored files were never checked.")
+    else:
+        found = last.data["problems"]
+        st.write(f"Last check on {last.data['day']}: {last.data['checked']} files.")
+        if found:
+            st.error(f"{len(found)} missing or changed:")
+            st.dataframe(pd.DataFrame({"File": found}), hide_index=True)
+        else:
+            st.success("All were there and unchanged.")
+    st.caption(
+        "Reads every photo, report, and filed image file completely. Large images on a "
+        "network drive can take a long time; leave the page open."
+    )
+    if st.button("Check all files now", disabled=ctx.blocked, help=ctx.why):
+        bar = st.progress(0.0)
+        checked, wrong = integrity.check(ctx.folder, ctx.reader, bar.progress)
+        if ctx.save(
+            "file check",
+            lambda w: integrity.save(w, checked, wrong, date.today()),
+            f"{checked} files were checked.",
+        ):
+            st.rerun()
 
 
 def _search(ctx: Context) -> None:
@@ -865,6 +975,8 @@ def settings(ctx: Context) -> None:
                 hide_index=True,
             )
 
+    _selftest(ctx, current)
+
     st.subheader("People")
     st.dataframe(
         pd.DataFrame(
@@ -896,6 +1008,53 @@ def settings(ctx: Context) -> None:
         st.write(person.describe())
     formats = ", ".join(sorted(FORMATS - {"MPO"}))
     st.caption(f"Records version {ctx.reader.version()}. Photo formats: {formats}.")
+
+
+def _selftest(ctx: Context, snapshot_folder: str) -> None:
+    """Check this computer and the drives; an approver accepts the result (NFR-10)."""
+    st.subheader("Installation check")
+    record = ctx.reader.get(selftest.KIND, computer_name())
+    if record is None:
+        st.write("This computer was not checked yet.")
+    else:
+        data = record.data
+        good = "all passed" if data["passed"] else "**some failed**"
+        st.write(
+            f"{data['day']}, hub {data['hub']}: {good}. {signing.describe(ctx.reader, record)}"
+        )
+        if data["hub"] != __version__:
+            st.warning(f"The hub is now {__version__}. Check it again.")
+        with st.expander("Checks", expanded=not data["passed"]):
+            columns = ["Part", "Check", "Passed", "Detail"]
+            st.dataframe(pd.DataFrame(data["checks"], columns=columns), hide_index=True)
+        if data["passed"] and not data["accepted"]:
+            sign_box(
+                ctx,
+                "Accept this installation",
+                f"selftest.{record.revision}",
+                lambda w, passphrase, own: selftest.accept(w, record, passphrase, own=own),
+                own=signing.made_by_me(ctx.reader, record, ctx.actor.account),
+            )
+    st.caption("Takes about a minute. It uses its own folders on both drives and removes them.")
+    if not st.button("Check this computer", disabled=ctx.blocked, help=ctx.why):
+        return
+    drive = ctx.folder.home / "state"
+    second = Path(snapshot_folder) if snapshot_folder else None
+    try:
+        with st.status("Checking…") as shown:
+            checks = selftest.run(drive, second, lambda name: shown.update(label=f"{name}…"))
+    except OSError as exc:
+        st.error(f"The check could not run: {exc}")
+        return
+    report = selftest.report(checks, ctx.folder.home, ctx.actor.person)
+    drawn = issue.draw(ctx.reader, report, "checked again")
+
+    def apply(writer: Any) -> None:
+        selftest.save(writer, checks, ctx.folder.home)
+        issue.issue(writer, ctx.folder, drawn, "checked again" if drawn.base else "")
+
+    if ctx.save("installation check", apply, "The check was recorded, also under **Reports**."):
+        st.rerun()
 
 
 def _roles(ctx: Context) -> None:

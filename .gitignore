@@ -28,7 +28,7 @@ Thumbs.db
 # Local data: databases, evidence and microscope files stay out of git
 *.sqlite
 *.sqlite-*
-!/tests/data/widgets/*.sqlite
+!/src/ibifqa/samples/*.sqlite
 *.czi
 *.nd2
 *.lif

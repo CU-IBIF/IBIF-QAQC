@@ -15,11 +15,14 @@ dependencies = [
     "pillow>=11",        # MIT-CMU
     "openpyxl>=3.1",     # MIT
     "pandas>=2.2",       # BSD
-    "streamlit>=1.54",   # Apache-2.0
+    "streamlit>=1.69",   # Apache-2.0
     "PyYAML>=6.0",       # MIT
     "rapidocr>=3.9",     # Apache-2.0; reads the text on objectives, model included
     "onnxruntime>=1.20", # MIT; runs that model on this computer
     "numpy>=2.1",        # BSD
+    "altair>=6",         # BSD
+    "vl-convert-python>=1.9", # BSD; draws charts for reports on this computer
+    "reportlab>=5",      # BSD; PDF
 ]
 
 [project.optional-dependencies]
@@ -31,7 +34,10 @@ dev = [
     "ruff>=0.6",
     "types-openpyxl",
     "types-PyYAML",
+    "types-reportlab",
+    "pypdf>=6",
 ]
+package = ["pyinstaller>=6.22"]
 
 [project.scripts]
 ibifqa = "ibifqa.cli:main"

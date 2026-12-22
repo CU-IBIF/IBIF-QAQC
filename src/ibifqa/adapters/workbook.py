@@ -228,18 +228,9 @@ def plan_import(path: Path, reader: Reader) -> Plan:
     WorkbookError
         If the file is not a workbook or a known sheet lacks a column.
     """
-    try:
-        content = path.read_bytes()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # openpyxl on styles it drops
-            shown = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
-            raw = openpyxl.load_workbook(io.BytesIO(content))
-    except Exception as exc:  # openpyxl raises many kinds for a wrong file
-        raise WorkbookError(f"{path.name} cannot be read as a workbook: {exc}") from exc
+    content, shown, raw = _open(path)
     plan = Plan(path.name, hashlib.sha256(content).hexdigest(), [], [])
     names = {s.name for s in SHEETS}
-    if not names & set(shown.sheetnames):
-        raise WorkbookError(f"{path.name} has none of the QA workbook's sheets")
     for sheet in SHEETS:
         report = SheetReport(sheet.name)
         plan.reports.append(report)
@@ -252,6 +243,36 @@ def plan_import(path: Path, reader: Reader) -> Plan:
         if name not in names:
             plan.reports.append(SheetReport(name, notes=["unknown sheet, not imported"]))
     return plan
+
+
+def read_rows(path: Path) -> tuple[dict[str, list[Row]], list[str]]:
+    """Return the rows of every known sheet, and what could not be read."""
+    _, shown, raw = _open(path)
+    found, problems = {}, []
+    for sheet in SHEETS:
+        if sheet.name not in shown.sheetnames:
+            problems.append(f"there is no sheet {sheet.name}")
+            continue
+        report = SheetReport(sheet.name)
+        rows = _rows(sheet, shown[sheet.name], raw[sheet.name], report)
+        found[sheet.name] = [data for _, data in rows]
+        problems += [f"{sheet.name}, {text}" for text in report.problems]
+    return found, problems
+
+
+def _open(path: Path) -> tuple[bytes, Any, Any]:
+    """Open a workbook twice: with the results of its formulas, and with the formulas."""
+    try:
+        content = path.read_bytes()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # openpyxl on styles it drops
+            shown = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+            raw = openpyxl.load_workbook(io.BytesIO(content))
+    except Exception as exc:  # openpyxl raises many kinds for a wrong file
+        raise WorkbookError(f"{path.name} cannot be read as a workbook: {exc}") from exc
+    if not {s.name for s in SHEETS} & set(shown.sheetnames):
+        raise WorkbookError(f"{path.name} has none of the QA workbook's sheets")
+    return content, shown, raw
 
 
 def _compare(
