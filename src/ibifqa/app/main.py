@@ -8,7 +8,7 @@ from pathlib import Path
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage as Page
 
-from ibifqa.app import pages
+from ibifqa.app import filing, lenses, pages
 from ibifqa.app.context import PROBLEMS, Context, app_session, flash, show_flash, sidebar
 from ibifqa.services import people
 from ibifqa.shared import home as homes
@@ -101,13 +101,13 @@ def _navigate(context: Context) -> None:
 
         return st.Page(run, title=title, url_path=title.lower().replace(" ", "-"), default=default)
 
-    record = page(pages.record, "Record")
-    st.session_state["page.record"] = record
     chosen = st.navigation(
         [
             page(pages.today, "Today", default=True),
-            record,
+            page(filing.show, "Image files"),
+            page(pages.forms, "Forms"),
             page(pages.photos, "Photo inbox"),
+            page(lenses.show, "Objectives"),
             page(pages.data, "Data"),
             page(pages.settings, "Settings"),
         ]

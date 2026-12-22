@@ -11,15 +11,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ibifqa.photos.catalogue import Catalogue
+from ibifqa.photos.catalogue import FACILITY, Catalogue
+from ibifqa.photos.engraving import read_barrel
 from ibifqa.photos.identify import suggest
 from ibifqa.photos.inbox import Photo, Unreadable, scan
-from ibifqa.photos.labels import parse_payload
 
 
 @dataclass
 class Evaluation:
-    """Counts per group (``label`` or ``no label`` in the picture) and outcome."""
+    """Counts per group (``barrel`` text read, or ``other``) and outcome."""
 
     counts: Counter[tuple[str, str]] = field(default_factory=Counter)
     warnings: int = 0
@@ -32,7 +32,7 @@ class Evaluation:
     def lines(self) -> list[str]:
         """Return the summary as text."""
         out = [f"{'':10}{'photos':>8}{'right':>8}{'wrong':>8}{'unidentified':>14}"]
-        for group in ("label", "no label"):
+        for group in ("barrel", "other"):
             right, wrong, none = (
                 self.counts[group, k] for k in ("right", "wrong", "unidentified")
             )
@@ -80,12 +80,14 @@ def evaluate(folder: Path, answers: dict[str, str], catalogue: Catalogue) -> Eva
 
 
 def _count(result: Evaluation, photo: Photo, answer: str, catalogue: Catalogue) -> None:
-    found = suggest(photo, catalogue)
-    labelled = any(parse_payload(code) in catalogue.points for code in photo.codes)
+    # On the page a person chooses the microscope, so it is given here too.
+    point = catalogue.points.get(answer)
+    asset = point.asset if point is not None and point.asset != FACILITY else None
+    found = suggest(photo, catalogue, asset=asset)
     outcome = (
         "unidentified" if found.point is None else "right" if found.point == answer else "wrong"
     )
-    result.counts["label" if labelled else "no label", outcome] += 1
+    result.counts["barrel" if read_barrel(photo.texts) else "other", outcome] += 1
     result.warnings += bool(photo.warnings)
     if outcome != "right":
         result.details.append(

@@ -1,8 +1,8 @@
 """Generated inspection photos with known answers, for tests and demonstrations.
 
-They exercise labels, names, times, sizes, and formats. The drawn gauges and
-lenses are simple stand-ins: results on them say nothing about recognising
-real objects by their appearance (COL-13).
+They exercise text, names, times, sizes, and formats. The drawn barrels and
+gauges are simple stand-ins: results on them do not show how well real photos
+are read (HV-12).
 """
 
 from __future__ import annotations
@@ -15,10 +15,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import ExifTags, Image, ImageDraw, ImageFilter
+from PIL import ExifTags, Image, ImageDraw, ImageFilter, ImageFont
 
 from ibifqa.photos.catalogue import Catalogue
-from ibifqa.photos.labels import label_image
 
 FULL_SIZE = (4032, 3024)
 """Pixels of a common 12-megapixel phone photo."""
@@ -28,14 +27,12 @@ Box = tuple[float, float, float, float]
 
 @dataclass(frozen=True)
 class Shot:
-    """How the camera sees the label."""
+    """How the camera sees the item."""
 
-    label_fraction: float = 0.3
-    """Label width as a fraction of the picture width."""
+    turn_deg: float = 0.0
+    """How far the text is turned away around a barrel."""
     tilt_deg: float = 0.0
     """Rotation in the picture plane."""
-    perspective: float = 0.0
-    """How much shorter the far edge is, 0 (straight on) to about 0.5."""
     blur: float = 0.0
     """Blur radius in pixels at full size."""
     brightness: float = 1.0
@@ -87,62 +84,50 @@ def _objective(draw: ImageDraw.ImageDraw, box: Box, rng: np.random.Generator) ->
     draw.ellipse((cx - g, cy - g, cx + g, cy + g), fill=(200, 210, 255))
 
 
-def _paste_label(picture: Image.Image, label: Image.Image, shot: Shot, centre: complex) -> None:
-    """Draw the label as a tilted plane, by a projective transform."""
-    width = shot.label_fraction * picture.width
-    height = width * label.height / label.width
-    near, far = 1.0, 1.0 - shot.perspective
-    corners = [
-        complex(-width / 2, -height / 2 * near),
-        complex(width / 2, -height / 2 * far),
-        complex(width / 2, height / 2 * far),
-        complex(-width / 2, height / 2 * near),
-    ]
-    turn = complex(math.cos(math.radians(shot.tilt_deg)), math.sin(math.radians(shot.tilt_deg)))
-    target = [c * turn + centre for c in corners]
-    source = [(0, 0), (label.width, 0), (label.width, label.height), (0, label.height)]
-    rows, values = [], []
-    for point, (u, v) in zip(target, source, strict=True):
-        x, y = point.real, point.imag
-        rows += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]]
-        values += [u, v]
-    coefficients = tuple(np.linalg.solve(np.array(rows), np.array(values)))
-    how: dict[str, Any] = {"method": Image.Transform.PERSPECTIVE, "data": coefficients}
-    warped = label.transform(picture.size, resample=Image.Resampling.BICUBIC, **how)
-    mask = Image.new("L", label.size, 255).transform(picture.size, **how)
-    picture.paste(warped.convert("RGB"), (0, 0), mask)
+def _barrel(size: tuple[int, int], lines: Sequence[str], turn_deg: float) -> Image.Image:
+    """Draw lines of text around a dark cylinder, darker towards its edges."""
+    radius, height = int(0.21 * size[0]), int(0.8 * size[1])
+    flat = Image.new("RGB", (int(math.pi * radius), height), (38, 38, 42))
+    draw = ImageDraw.Draw(flat)
+    font = ImageFont.load_default(size=0.2 * radius)
+    for i, line in enumerate(lines):
+        place = (flat.width / 2, height * (i + 1) / (len(lines) + 1))
+        draw.text(place, line, font=font, fill=(235, 235, 235), anchor="mm")
+    angle = np.arcsin(np.linspace(-1, 1, 2 * radius))
+    column = ((angle + math.pi / 2 + math.radians(turn_deg)) * radius).astype(int)
+    pixels = np.asarray(flat, np.float32)[:, np.clip(column, 0, flat.width - 1)]
+    shaded = pixels * (0.45 + 0.55 * np.cos(angle))[None, :, None]
+    return Image.fromarray(shaded.astype(np.uint8), "RGB")
 
 
 def render(
     catalogue: Catalogue,
     shows: str,
     *,
-    labels: Sequence[str] = (),
+    engraving: Sequence[str] = (),
     shot: Shot | None = None,
     size: tuple[int, int] = FULL_SIZE,
     seed: int = 0,
 ) -> Image.Image:
-    """Draw a photo of an inspection point, with any labels in view."""
+    """Draw a photo of an inspection point, or of a barrel if ``engraving`` is given."""
     shot = shot or Shot()
     rng = np.random.default_rng(seed)
     picture = _background(rng, size)
+    point = catalogue.points[shows]
     side = 0.62 * size[1]
     box = (0.05 * size[0], 0.19 * size[1], 0.05 * size[0] + side, 0.19 * size[1] + side)
     draw = ImageDraw.Draw(picture)
-    point = catalogue.points[shows]
-    if "desiccant" in point.name.lower():
+    if engraving:
+        barrel = _barrel(size, engraving, shot.turn_deg)
+        picture.paste(barrel, ((size[0] - barrel.width) // 2, (size[1] - barrel.height) // 2))
+    elif "desiccant" in point.name.lower():
         _desiccant(draw, box, rng)
     elif point.stand_in or point.magnification:
         _objective(draw, box, rng)
     else:
         _gauge(draw, box, rng)
-    for i, label in enumerate(labels):
-        y = size[1] * (i + 1) / (len(labels) + 1)
-        width = max(int(shot.label_fraction * size[0]), 60)
-        printed = label_image(catalogue, label, (1125, 600))
-        if width < 1125:
-            printed = printed.resize((width, round(width * 600 / 1125)), Image.Resampling.LANCZOS)
-        _paste_label(picture, printed, shot, complex(0.76 * size[0], y))
+    if shot.tilt_deg:
+        picture = picture.rotate(shot.tilt_deg, Image.Resampling.BICUBIC, expand=True)
     if shot.blur:
         radius = shot.blur * size[0] / FULL_SIZE[0]
         picture = picture.filter(ImageFilter.GaussianBlur(radius))

@@ -1,1 +1,1 @@
-"""Inspection photos: labels, the inbox, and suggesting what a photo shows (COL-10 to COL-15)."""
+"""Inspection photos: the inbox, reading barrels, suggesting items (COL-10 to COL-15)."""

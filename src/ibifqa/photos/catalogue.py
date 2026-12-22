@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,9 @@ FACILITY = "FAC"
 OBJECTIVE_WORDS = frozenset({"obj", "objective", "objectives", "lens"})
 
 _POINT_ID = re.compile(r"^[A-Z0-9]+(-[A-Z0-9]+)+$")
-_OBJECTIVE_ID = re.compile(r"^(\d+(?:\.\d+)?x)(-[a-z0-9]+(\.[0-9]+)?)+$")
+_OBJECTIVE_ID = re.compile(
+    r"^(?P<zoom>\d+(?:\.\d+)?x)-(?P<medium>[a-z]+)-(?P<na>[01]\.\d+)(?:-\d+)?$"
+)
 
 
 class CatalogueError(ValueError):
@@ -34,7 +37,7 @@ class Asset:
 
 @dataclass(frozen=True)
 class Point:
-    """One thing to photograph; its ID is what a label carries."""
+    """One thing to photograph."""
 
     id: str
     asset: str
@@ -42,6 +45,10 @@ class Point:
     words: frozenset[str]
     magnification: str | None = None
     """Of a listed objective, e.g. ``63x``."""
+    na: float | None = None
+    immersion: str | None = None
+    parts: frozenset[str] = frozenset()
+    """Part or serial numbers read on the barrel."""
     stand_in: bool = False
     """Whether this stands for the objectives of an instrument that has no list yet."""
 
@@ -57,6 +64,30 @@ class Catalogue:
         """Return a readable name, e.g. ``Leica SP8: Objective front lens``."""
         point = self.points[point_id]
         return f"{self.assets[point.asset].name}: {point.name}"
+
+    def with_objectives(self, objectives: Iterable[Point]) -> Catalogue:
+        """Return a copy with these objectives in place of their instruments' stand-ins."""
+        added = {p.id: p for p in objectives}
+        listed = {p.asset for p in added.values()}
+        kept = {k: p for k, p in self.points.items() if not (p.stand_in and p.asset in listed)}
+        return replace(self, points=kept | added)
+
+
+def objective(point_id: str, asset: str, name: str, parts: Iterable[str] = ()) -> Point | None:
+    """Return the point of an objective from an ID like ``SP8-63X-OIL-1.40``, or None."""
+    match = _OBJECTIVE_ID.match(point_id.removeprefix(f"{asset}-").lower())
+    if match is None:
+        return None
+    return Point(
+        point_id,
+        asset,
+        name,
+        OBJECTIVE_WORDS,
+        match["zoom"],
+        float(match["na"]),
+        match["medium"],
+        frozenset(parts),
+    )
 
 
 class _Loader(yaml.SafeLoader):
@@ -105,13 +136,12 @@ def _objectives(data: dict[str, Any], assets: dict[str, Asset]) -> list[Point]:
         if not isinstance(listed, dict):
             raise CatalogueError(f"objectives.{asset}: write each as ID: name")
         for key, name in listed.items():
-            match = _OBJECTIVE_ID.match(str(key))
-            if match is None:
+            point = objective(f"{asset}-{str(key).upper()}", asset, str(name))
+            if point is None:
                 raise CatalogueError(f"objectives.{asset}.{key}: write the ID like 63x-oil-1.40")
             if not isinstance(name, str):
                 raise CatalogueError(f"objectives.{asset}.{key}: needs a name")
-            point_id = f"{asset}-{key.upper()}"
-            points.append(Point(point_id, asset, name, OBJECTIVE_WORDS, match[1]))
+            points.append(point)
         if not listed and asset != FACILITY:
             name = "Objective (not listed yet)"
             points.append(Point(f"{asset}-OBJ", asset, name, OBJECTIVE_WORDS, stand_in=True))

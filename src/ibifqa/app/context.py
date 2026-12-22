@@ -12,7 +12,9 @@ from typing import Any
 import streamlit as st
 
 from ibifqa.photos.catalogue import Catalogue, CatalogueError, load_catalogue
+from ibifqa.photos.inbox import PhotoError
 from ibifqa.services.collect import Forms, load_forms
+from ibifqa.services.objectives import with_objectives
 from ibifqa.services.people import setting
 from ibifqa.services.schedule import RuleError
 from ibifqa.shared import snapshots
@@ -23,7 +25,7 @@ from ibifqa.shared.locks import read_lock as read_lock
 from ibifqa.shared.locks import sessions as sessions
 from ibifqa.store.records import Reader, StoreError, Writer
 
-PROBLEMS = (SharedError, StoreError, RuleError, CatalogueError)
+PROBLEMS = (SharedError, StoreError, RuleError, CatalogueError, PhotoError)
 """Errors whose text is written for the person at the computer."""
 
 
@@ -49,9 +51,10 @@ class Context:
         return None if self.holder is None else f"Editing now: {self.holder.describe()}"
 
     def catalogue(self) -> Catalogue:
-        """Return the inspection points: the folder's own list, or the draft."""
+        """Return the inspection points, with the listed objectives."""
         own = self.folder.home / "config" / "inspection_points.yaml"
-        return load_catalogue(own if own.exists() else None)
+        catalogue = load_catalogue(own if own.exists() else None)
+        return with_objectives(catalogue, self.reader)
 
     def forms(self) -> Forms:
         """Return the forms: the folder's own, or the draft."""

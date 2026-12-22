@@ -1,4 +1,4 @@
-"""The pages of M1: Today, Record, Photo inbox, Data, and Settings."""
+"""The pages Today, Forms, Photo inbox, Data, and Settings."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import contextlib
 import csv
 import io
 import tempfile
-import time
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -15,11 +15,21 @@ import pandas as pd
 import streamlit as st
 
 from ibifqa.adapters import workbook
-from ibifqa.adapters.layout import BY_KIND, BY_NAME, SHEETS, Type
+from ibifqa.adapters.layout import BY_KIND, SHEETS, Type
+from ibifqa.app import filing
 from ibifqa.app.context import PROBLEMS, Context, flash, sessions
-from ibifqa.photos.identify import suggest
-from ibifqa.photos.inbox import DUPLICATE, FORMATS, Photo, PhotoError, Unreadable, read_photo
-from ibifqa.photos.labels import write_label_sheet
+from ibifqa.photos.catalogue import FACILITY, Catalogue
+from ibifqa.photos.engraving import read_barrel
+from ibifqa.photos.identify import pair_tops, suggest
+from ibifqa.photos.inbox import (
+    DUPLICATE,
+    FORMATS,
+    Photo,
+    PhotoError,
+    Unreadable,
+    read_photo,
+    with_text,
+)
 from ibifqa.services import collect, people, schedule
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
@@ -28,23 +38,6 @@ from ibifqa.shared.locks import SharedError, read_events
 from ibifqa.store.records import Record, StoreError
 
 PHOTOS_PER_PAGE = 8
-
-
-def _task_table(tasks: list[Record]) -> pd.DataFrame:
-    return pd.DataFrame(
-        [
-            {
-                "Task": t.id,
-                "Due": schedule.due(t),
-                "Asset": t.data["asset"],
-                "Code": t.data["code"],
-                "Activity": t.data["activity"],
-                "Plan min": t.data["plan_min"],
-                "Status": t.data["status"],
-            }
-            for t in tasks
-        ]
-    )
 
 
 def _names(tasks: list[Record]) -> dict[str, str]:
@@ -88,35 +81,150 @@ def today(ctx: Context) -> None:
     if week:
         cells[2].metric("Planned this week", f"{week.planned:.0f} of {week.cap:.0f} min")
         cells[3].metric("Recorded this week", f"{week.actual:.0f} min")
-    for title, tasks in (
-        ("Due today", groups.today),
-        ("Overdue", groups.overdue),
-        ("Later this week", groups.this_week),
-    ):
-        shown = wanted(tasks)
-        if shown:
-            st.subheader(title)
-            st.dataframe(_task_table(shown), hide_index=True)
-    with st.expander("Later"):
-        st.dataframe(_task_table(wanted(groups.later)), hide_index=True)
+    _loose_ends(ctx)
+    shown = wanted([*groups.overdue, *groups.today, *groups.this_week])
+    more = st.toggle(f"Show later tasks too ({len(wanted(groups.later))})")
+    if more:
+        shown += wanted(groups.later)
+    put_off = wanted(groups.deferred)
+    if put_off and st.toggle(f"Show deferred tasks too ({len(put_off)})"):
+        shown += put_off
+    if shown:
+        _check_off(ctx, shown, now)
+    else:
+        st.success("Nothing is due.")
+    if week:
+        _this_week(ctx, week.start)
+    tasks = wanted([*groups.overdue, *groups.today, *groups.this_week, *groups.later])
+    tasks += put_off
+    if tasks:
+        _change_task(ctx, tasks)
 
-    tasks = wanted([*groups.today, *groups.overdue, *groups.this_week, *groups.later])
-    if not tasks:
+
+def _loose_ends(ctx: Context) -> None:
+    """Point out open tasks that look finished."""
+    ends = schedule.loose_ends(ctx.reader)
+    if ends:
+        lines = [f"- **{t.id}** ({t.data['asset']} {t.data['code']}) {why}" for t, why in ends]
+        st.warning("Still open, but looks done:\n" + "\n".join(lines))
+
+
+def _check_off(ctx: Context, tasks: list[Record], now: date) -> None:
+    """Let a person finish or put off many tasks in one table (SCH-04)."""
+    try:
+        forms = ctx.forms()
+    except PROBLEMS as exc:
+        st.error(str(exc))
         return
-    st.subheader("Work on a task")
-    chosen = st.selectbox(
-        "Task", [t.id for t in tasks], format_func=_names(tasks).__getitem__, key="today.task"
+    st.subheader("Due")
+    rows = []
+    for t in tasks:
+        have = [f"{n} {what}" for what, n in collect.evidence(ctx.reader, t.id).items() if n]
+        ready = collect.ready(ctx.reader, forms, t)
+        form = "form" if collect.has_form(forms, t) else "image files"
+        rows.append(
+            {
+                "task": t.id,
+                "due": schedule.due(t),
+                "asset": t.data["asset"],
+                "code": t.data["code"],
+                "activity": t.data["activity"],
+                "have": ", ".join(have) or ("" if ready else f"no {form} yet"),
+                "outcome": None,
+                "minutes": None,
+                "note": None,
+            }
+        )
+    frame = pd.DataFrame(rows).astype({"minutes": "float64", "outcome": object, "note": object})
+    turn = st.session_state.get("today.turn", 0)
+    edited = st.data_editor(
+        frame,
+        hide_index=True,
+        disabled=["task", "due", "asset", "code", "activity", "have"],
+        column_config={
+            "task": "Task",
+            "due": st.column_config.DateColumn("Due", format="D MMM"),
+            "asset": "Asset",
+            "code": "Test",
+            "activity": st.column_config.TextColumn("Activity", width="medium"),
+            "have": "Recorded",
+            "outcome": st.column_config.SelectboxColumn(
+                "Outcome", options=list(schedule.OUTCOMES)
+            ),
+            "minutes": st.column_config.NumberColumn("Minutes", min_value=0),
+            "note": st.column_config.TextColumn("Note", width="medium"),
+        },
+        key=f"today.table.{turn}.{hash(tuple(t.id for t in tasks))}",
     )
-    task = next(t for t in tasks if t.id == chosen)
-    st.write(task.data["activity"])
-    if st.button("Record results", type="primary"):
-        st.session_state["record.task"] = task.id
-        st.switch_page(st.session_state["page.record"])
-    _change_task(ctx, task)
+    changed = [r for r in _plain(edited) if r["outcome"]]
+    left, right = st.columns([1, 3], vertical_alignment="bottom")
+    when = left.date_input("Date of the work", now, max_value=now)
+    if right.button(
+        f"Save {len(changed)} outcome(s)" if changed else "Save outcomes",
+        type="primary",
+        disabled=ctx.blocked or not changed,
+        help=ctx.why or "Minutes and notes may stay empty.",
+    ) and ctx.save(
+        "outcomes",
+        lambda w: _apply_outcomes(w, tasks, changed, when, forms),
+        f"{len(changed)} task(s) were saved.",
+    ):
+        st.session_state["today.turn"] = turn + 1
+        st.rerun()
 
 
-def _change_task(ctx: Context, task: Record) -> None:
-    with st.expander("Move it, or change its status"):
+def _apply_outcomes(
+    writer: Any, tasks: list[Record], rows: list[dict[str, Any]], when: date, forms: collect.Forms
+) -> None:
+    by_id = {t.id: t for t in tasks}
+    for row in rows:
+        task, note = by_id[row["task"]], str(row["note"] or "")
+        if row["outcome"] in {"Done", "Problem"}:
+            schedule.finish(
+                writer,
+                task,
+                when,
+                row["minutes"],
+                note=note,
+                problem=row["outcome"] == "Problem",
+                evidence=collect.ready(writer, forms, task),
+            )
+        else:
+            schedule.put_off(writer, task, row["outcome"], note)
+
+
+def _this_week(ctx: Context, start: date) -> None:
+    """Sum up the week, in place of a report to write."""
+    done = schedule.finished(ctx.reader, start)
+    problems = [t for t in done if t.data.get("problem")]
+    with st.expander(f"Done this week: {len(done)}, with a problem: {len(problems)}"):
+        for task in problems:
+            st.warning(f"**{task.id}** {task.data['asset']}: {task.data['evidence']}")
+        if done:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "Task": t.id,
+                            "Completed": t.data["completed"],
+                            "Asset": t.data["asset"],
+                            "Test": t.data["code"],
+                            "Minutes": t.data["actual_min"],
+                            "Note": t.data["evidence"],
+                        }
+                        for t in done
+                    ]
+                ),
+                hide_index=True,
+            )
+
+
+def _change_task(ctx: Context, tasks: list[Record]) -> None:
+    with st.expander("Move a task, or change its status"):
+        chosen = st.selectbox(
+            "Task", [t.id for t in tasks], format_func=_names(tasks).__getitem__, key="today.task"
+        )
+        task = next(t for t in tasks if t.id == chosen)
         moved = st.date_input("Due date", schedule.due(task), key=f"due.{task.id}")
         status = st.selectbox(
             "Status", ["(unchanged)", *schedule.CHANGES], key=f"status.{task.id}"
@@ -138,9 +246,7 @@ def _change_task(ctx: Context, task: Record) -> None:
                 st.rerun()
 
 
-# --------------------------------------------------------------------- record
-
-_WIDE = {"raw", "report", "photo", "reference_photo", "deviation", "reviewer", "review_date"}
+# ---------------------------------------------------------------------- forms
 
 
 def _editor(
@@ -200,125 +306,65 @@ def _forget(ctx: Context, task: Record, kinds: list[str]) -> None:
             st.session_state.pop(prefix + name, None)
 
 
-def record(ctx: Context) -> None:
-    """Fill in a task's records, and mark it as done."""
-    st.title("Record")
-    tasks = [t for t in ctx.reader.all("task") if schedule.is_open(t)]
-    if not tasks:
-        st.info("There are no open tasks.")
-        return
-    tasks.sort(key=lambda t: (abs((schedule.due(t) - date.today()).days), t.id))
-    ids = [t.id for t in tasks]
-    if st.session_state.get("record.task") not in ids:
-        st.session_state.pop("record.task", None)
-    chosen = st.selectbox("Task", ids, format_func=_names(tasks).__getitem__, key="record.task")
-    task = next(t for t in tasks if t.id == chosen)
-    st.write(task.data["activity"])
-    test = ctx.reader.get("test_type", str(task.data["code"]))
-    if test:
-        st.caption(f"{test.data['test']}. Controls: {test.data['controls']}")
+def forms(ctx: Context) -> None:
+    """Fill in the readings of the tasks that have some (COL-01)."""
+    st.title("Forms")
+    st.caption("Only for tasks with readings. Finish all others on the **Today** page.")
     try:
-        forms, catalogue = ctx.forms(), ctx.catalogue()
+        known = ctx.forms()
     except PROBLEMS as exc:
         st.error(str(exc))
         return
-
-    expected = schedule.expected(task)
-    found = schedule.records_of(ctx.reader, task.id)
-    when = st.date_input("Date of the work", date.today(), key=f"when.{task.id}")
+    tasks = [
+        t for t in ctx.reader.all("task") if schedule.is_open(t) and collect.has_form(known, t)
+    ]
+    if not tasks:
+        st.info("No open task has a form.")
+        return
+    tasks.sort(key=lambda t: (abs((schedule.due(t) - date.today()).days), t.id))
+    chosen = st.selectbox(
+        "Task", [t.id for t in tasks], format_func=_names(tasks).__getitem__, key="forms.task"
+    )
+    task = next(t for t in tasks if t.id == chosen)
+    st.write(task.data["activity"])
+    when = st.date_input("Date of the work", date.today(), max_value=date.today())
+    asked = collect.form(known, task)
     tables: dict[str, list[dict[str, Any]]] = {}
-    for sheet in expected:
-        kind = BY_NAME[sheet].kind
-        st.subheader(sheet)
-        if found[sheet]:
-            st.caption(f"Already saved: {len(found[sheet])}")
-            st.dataframe(_records_table(kind, found[sheet]), hide_index=True)
-        start, keys = _form(ctx, task, kind, forms, catalogue)
-        if kind in {"psf", "intensity", "bpae"}:
-            st.caption("Entered by hand until the widgets' results are read directly (M2).")
-        with st.expander("Add records", expanded=not found[sheet]):
-            tables[kind] = _editor(ctx, task, kind, start, keys)
-            if kind == "measurement" and (error := collect.co2_error(tables[kind])) is not None:
-                st.metric(collect.CO2_ERROR, f"{error:+.2f} percentage points")
+    if asked.get("lines") or asked.get("readings"):
+        keys = ["metric", *(["channel"] if asked.get("lines") else []), "value", "unit"]
+        keys += [*asked.get("columns", []), "comment"]
+        start = collect.start_rows(ctx.reader, known, task)
+        tables["measurement"] = _editor(ctx, task, "measurement", start, keys)
+        error = collect.co2_error(tables["measurement"])
+        if error is not None:
+            st.metric(collect.CO2_ERROR, f"{error:+.2f} percentage points")
+    if asked.get("checks"):
+        start = [{"item": c} for c in asked["checks"]]
+        keys = ["item", "reading", "status", "action"]
+        tables["inspection"] = _editor(ctx, task, "inspection", start, keys)
+    st.caption("Leave out what was not measured. A row can be added for another laser line.")
+    left, right = st.columns([1, 3])
+    minutes = left.number_input("Minutes (optional)", 0.0, value=None, key=f"min.{task.id}")
+    note = right.text_input("Note (optional)", key=f"note.{task.id}")
+    done = st.checkbox("The task is done", value=True, key=f"done.{task.id}")
+    have = [f"{n} {what}" for what, n in collect.evidence(ctx.reader, task.id).items() if n]
+    if have:
+        st.caption(f"Already recorded: {', '.join(have)}.")
 
     def apply(writer: Any) -> None:
         for kind, rows in tables.items():
             dated = [{**r, "date": when.isoformat()} for r in rows]
             if kind == "inspection":
                 dated = [{**r, "inspector": ctx.actor.person} for r in dated]
-            collect.save_rows(writer, task, kind, dated, forms)
+            collect.save_rows(writer, task, kind, dated, known)
+        if done:
+            ready = collect.ready(writer, known, task)
+            schedule.finish(writer, task, when, minutes, note=note, evidence=ready)
 
-    pressed = tables and st.button(
-        "Save records", type="primary", disabled=ctx.blocked, help=ctx.why
-    )
-    done = f"The records of {task.id} were saved."
-    if pressed and ctx.save(f"records of {task.id}", apply, done):
+    pressed = st.button("Save", type="primary", disabled=ctx.blocked, help=ctx.why)
+    if pressed and ctx.save(f"form of {task.id}", apply, f"{task.id} was saved."):
         _forget(ctx, task, list(tables))
         st.rerun()
-    _finish(ctx, task, when)
-
-
-def _form(
-    ctx: Context, task: Record, kind: str, forms: collect.Forms, catalogue: Any
-) -> tuple[list[dict[str, Any]], list[str]]:
-    code, asset = str(task.data["code"]), str(task.data["asset"])
-    if kind == "inspection":
-        items = collect.items_for(forms, catalogue, code, asset)
-        keys = ["item", "reading", "unit", "status", "action"]
-        return [{"item": i} for i in items], keys
-    if kind == "measurement":
-        metrics = collect.metrics_for(forms, code)
-        keys = ["metric", "channel", "value", "unit", "objective", "preset", "meter"]
-        keys += ["calibration_due", "assessment", "comment"]
-        return [{"metric": m, "unit": u} for m, u in metrics.items()], keys
-    skip = {"task", "date", "asset", *_WIDE}
-    keys = [c.key for c in BY_KIND[kind].columns if not c.formula and c.key not in skip]
-    return [{}], keys
-
-
-def _records_table(kind: str, records: list[Record]) -> pd.DataFrame:
-    columns = [c for c in BY_KIND[kind].columns if not c.formula and c.key != "task"]
-    rows = [{c.header: r.data.get(c.key) for c in columns} for r in records]
-    return pd.DataFrame(rows).dropna(axis=1, how="all").astype(str).replace("None", "")
-
-
-def _finish(ctx: Context, task: Record, when: date) -> None:
-    st.subheader("Finish the task")
-    needed = schedule.still_needed(ctx.reader, task)
-    timer = f"timer.{task.id}"
-    left, right = st.columns(2)
-    with left:
-        if timer not in st.session_state:
-            if st.button("Start timer"):
-                st.session_state[timer] = time.time()
-                st.rerun()
-        elif st.button("Stop timer"):
-            minutes = max(round((time.time() - st.session_state.pop(timer)) / 60), 1)
-            st.session_state[f"minutes.{task.id}"] = float(minutes)
-            st.rerun()
-        else:
-            st.caption("The timer is running.")
-    with right:
-        spent = st.number_input(
-            f"Minutes spent (planned: {task.data['plan_min']})",
-            min_value=0.0,
-            value=None,
-            step=1.0,
-            key=f"minutes.{task.id}",
-        )
-    absent = {
-        sheet: st.text_input(f"No {sheet} record because", key=f"absent.{task.id}.{sheet}")
-        for sheet in needed
-    }
-    if st.button("Mark as done", disabled=ctx.blocked, help=ctx.why):
-        if spent is None:
-            st.error("Please give the minutes spent.")
-        elif ctx.save(
-            f"finish {task.id}",
-            lambda w: schedule.finish(w, task, when, spent, absent),
-            f"{task.id} is done.",
-        ):
-            st.rerun()
 
 
 # --------------------------------------------------------------------- photos
@@ -375,7 +421,6 @@ def photos(ctx: Context) -> None:
     except PROBLEMS as exc:
         st.error(str(exc))
         return
-    _labels(catalogue)
 
     filed = {r.id for r in ctx.reader.all("photo")}
     waiting: list[Photo] = []
@@ -408,16 +453,43 @@ def photos(ctx: Context) -> None:
     _confirm(ctx, waiting, catalogue, forms)
 
 
-def _confirm(ctx: Context, waiting: list[Photo], catalogue: Any, forms: collect.Forms) -> None:
+@st.cache_data(show_spinner="Reading the text in the photo…", max_entries=500)
+def _with_text(sha256: str, _photo: Photo) -> Photo | Unreadable:
+    try:
+        return with_text(_photo)
+    except PhotoError as exc:
+        return Unreadable(_photo.path, str(exc))
+
+
+def _confirm(
+    ctx: Context, waiting: list[Photo], catalogue: Catalogue, forms: collect.Forms
+) -> None:
     tasks = collect.due_tasks(ctx.reader, forms, catalogue)
     names = _names(ctx.reader.all("task"))
+    scopes = {a.id: a.name for a in catalogue.assets.values() if a.id != FACILITY}
+    asset = st.selectbox(
+        "Photos of objectives are of this microscope",
+        list(scopes),
+        index=None,
+        format_func=scopes.__getitem__,
+        placeholder="Take it from the file name",
+    )
+    st.caption("For each objective, photograph the top face first, then the barrel.")
+    waiting = sorted(waiting, key=lambda p: (p.taken or datetime.max, p.name))
     st.write(f"**{len(waiting)} new.** Check each suggestion, tick it, then file.")
     if len(waiting) > PHOTOS_PER_PAGE:
         st.caption(f"The first {PHOTOS_PER_PAGE} are shown; the others follow.")
+    read = [_with_text(p.sha256, p) for p in waiting[:PHOTOS_PER_PAGE]]
+    page = [p for p in read if isinstance(p, Photo)]
+    tops = pair_tops(page)
     confirmed = []
-    for photo in waiting[:PHOTOS_PER_PAGE]:
-        key = photo.sha256[:16]
-        found = suggest(photo, catalogue, tasks)
+    for photo in page:
+        key = f"{photo.sha256[:16]}.{asset}"
+        barrel = tops.get(photo.sha256)
+        found = suggest(barrel or photo, catalogue, tasks, asset)
+        if barrel:
+            why = f"taken just before the barrel photo {barrel.name}"
+            found = replace(found, reasons=(why, *found.reasons))
         with st.container(border=True):
             picture, before, answer = st.columns([2, 2, 3])
             picture.image(str(photo.path), caption=photo.name)
@@ -451,18 +523,20 @@ def _confirm(ctx: Context, waiting: list[Photo], catalogue: Any, forms: collect.
                     if point is None or task is None:
                         st.error("Choose the item and the task first.")
                     else:
-                        confirmed.append((photo, point, task, found))
-            earlier = collect.previous_photo(ctx.reader, point) if point else None
+                        view = _view(photo, catalogue, point)
+                        confirmed.append((photo, point, task, found, view))
+            view = _view(photo, catalogue, point) if point else ""
+            earlier = collect.previous_photo(ctx.reader, point, view) if point else None
             if earlier:
                 before.image(
                     str(ctx.folder.home / earlier.data["stored"]),
-                    caption=f"Previous: {earlier.data.get('taken') or earlier.at}"[:26],
+                    caption=f"Previous: {str(earlier.data.get('taken') or earlier.at)[:10]}",
                 )
 
     def apply(writer: Any) -> None:
-        for photo, point, task, found in confirmed:
+        for photo, point, task, found, view in confirmed:
             task_id = None if task == "(no task)" else task
-            collect.file_photo(writer, ctx.folder, photo, point, task_id, found, catalogue)
+            collect.file_photo(writer, ctx.folder, photo, point, task_id, found, catalogue, view)
 
     label = f"File {len(confirmed)} photo(s)"
     pressed = st.button(
@@ -472,19 +546,11 @@ def _confirm(ctx: Context, waiting: list[Photo], catalogue: Any, forms: collect.
         st.rerun()
 
 
-def _labels(catalogue: Any) -> None:
-    with st.expander("Print labels"):
-        ready = [p.id for p in catalogue.points.values() if not p.stand_in]
-        waiting = [p.asset for p in catalogue.points.values() if p.stand_in]
-        if waiting:
-            st.caption(f"No objectives are listed yet for: {', '.join(waiting)}.")
-        chosen = st.multiselect("Labels", ready, format_func=catalogue.title)
-        if chosen and st.button("Make PDF"):
-            with tempfile.TemporaryDirectory() as folder:
-                path = Path(folder) / "labels.pdf"
-                write_label_sheet(catalogue, chosen, path)
-                st.download_button("Save labels.pdf", path.read_bytes(), "labels.pdf")
-            st.caption("Print at 100%.")
+def _view(photo: Photo, catalogue: Catalogue, point: str) -> str:
+    """Return which side of an objective a photo shows; a top face carries no text."""
+    if not catalogue.points[point].magnification:
+        return ""
+    return "barrel" if read_barrel(photo.texts) else "top"
 
 
 # ----------------------------------------------------------------------- data
@@ -655,6 +721,8 @@ def settings(ctx: Context) -> None:
                 flash(f"The data is now in {target}.")
                 st.rerun()
 
+    filing.setting(ctx)
+
     st.subheader("Snapshots")
     current = people.setting(ctx.reader, "snapshot_folder", "")
     wanted = st.text_input("Snapshot folder, on a different drive", current)
@@ -714,4 +782,4 @@ def settings(ctx: Context) -> None:
     st.caption(f"Records version {ctx.reader.version()}. Photo formats: {formats}.")
 
 
-__all__ = ["StoreError", "data", "photos", "record", "settings", "today"]
+__all__ = ["StoreError", "data", "forms", "photos", "settings", "today"]
