@@ -1,9 +1,14 @@
 name: CI
 
+# For now the Linux tests run only when this workflow is started by hand
+# (Actions > CI > Run workflow), to save Actions minutes. To bring them back,
+# list ubuntu-latest in the matrix again.
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["windows-latest"]') }}
         python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7

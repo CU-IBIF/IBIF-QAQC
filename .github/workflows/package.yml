@@ -1,9 +1,14 @@
 name: Package
 
+# For now the Linux package is built only when this workflow is started by hand
+# (Actions > Package > Run workflow), to save Actions minutes. To bring them back,
+# list ubuntu-latest in the matrix again.
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

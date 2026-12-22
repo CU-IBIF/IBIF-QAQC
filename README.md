@@ -140,7 +140,8 @@ have been read so far, so real engravings need this check.
 `python -m pip install -e ".[dev]"`, then `pytest -n auto`, `mypy`, and
 `ruff check .`. After changing a need, requirement, risk, or study, run
 `python tools/traceability.py`; it reports gaps and regenerates the matrices.
-The Windows and Linux packages are built and tried by the Package workflow; to
+The Windows package is built and tried by the Package workflow. For now the
+Linux tests and package run only when the workflow is started by hand. To
 build one yourself, `pip install ".[package]"`, then
 `pyinstaller packaging/ibifqa.spec`. `tools/load_test.py` measures a drive with
 five years of made-up data. Fonts in reports: DejaVu
