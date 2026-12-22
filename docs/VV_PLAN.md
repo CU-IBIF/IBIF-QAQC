@@ -93,7 +93,7 @@ later than the requirement's own.
 | COL-01, COL-02, COL-08 | I, S, V | Each form submits a complete record; prefill and CO₂ error against hand calculation; HV-06 |
 | COL-03 | U, I | Wrong unit, out of range, and empty fields |
 | COL-04 | I, S | Photo from file, camera, and inbox; stored hash equals source; reference shown |
-| COL-10, COL-14 | U, I | Repeated and unusual names, three formats, stored bytes unchanged; duplicate, missing time, reduced photo |
+| COL-10, COL-14 | U, I | Repeated and unusual names, three formats, stored bytes unchanged; duplicate, missing time, reduced photo; location absent from pages and exports |
 | COL-11, COL-12 | U, I, V | Generated photos with code tilted, small, blurred, or absent, or two codes; conflicting name and code; nothing filed without confirmation; HV-12 |
 | COL-13 | I, V | Known photo set; unknown object stays unidentified; no network access during comparison; HV-12 |
 | COL-15 | I, S | Printed label read back from a photo |

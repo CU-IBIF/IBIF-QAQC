@@ -149,7 +149,7 @@ corrections add a revision and the original stays readable.
 | COL-11 | For each photo in the inbox the system shall **suggest** the asset, item, and task, with the reason, from a printed code in the picture, words in the file name, and the time taken against due tasks. | M | M1 | UN-02 |
 | COL-12 | A photo shall be filed only after a person confirms or corrects the suggestion; several photos can be confirmed on one page. Photos without a confident suggestion shall be listed as unidentified, never guessed. | M | M1 | UN-02, UN-09 |
 | COL-13 | The system shall suggest the item by visual comparison with the reference photos and earlier confirmed photos when no code is found, computed on the user's computer without sending photos elsewhere. | S | M4 | UN-02 |
-| COL-14 | The system shall warn when a photo is a duplicate of one already filed, has no time taken, or appears reduced in size by the mail program. | S | M1 | UN-02, UN-09 |
+| COL-14 | The system shall warn when a photo is a duplicate of one already filed, has no time taken, or appears reduced in size, and shall leave any location stored in a photo out of pages, reports, and exports. | S | M1 | UN-02, UN-09 |
 | COL-15 | The system shall print labels with a code for each asset and inspection item. | M | M1 | UN-02, UN-08 |
 
 ### 3.4 Analysis and widget integration (ANA)
@@ -327,14 +327,19 @@ in this order, for:
    column, and objective makes this exact, offline, and independent of names.
 2. **Words in the file name**, such as `980`, `sp8 desiccant`, or a task ID,
    from an editable list of synonyms.
-3. **The time taken**, compared with due tasks. E-mail can remove this or
-   replace it with the time saved, so it only supports a suggestion.
+3. **The time taken**, compared with due tasks. Photos are sent at full
+   resolution with their metadata, so this is normally available. Several
+   tasks can be due at once, so it only supports a suggestion.
 4. **Visual similarity** to reference and earlier photos (M4). Its quality
    depends on enough confirmed photos, which M1 to M3 collect. Two similar
    gauges may look the same, so it never overrides a code.
 
 A person confirms every suggestion (COL-12). The label is the recommended
 route; the rest is there for photos taken without one.
+
+**Labels need no training.** The code itself names the asset and item, so it
+works from the first photo. As a side benefit, each confirmed photo becomes a
+correctly named example for the visual comparison in step 4.
 
 ### 4.2 Components
 
@@ -468,7 +473,7 @@ Consequences for this plan:
 | D-09 | **Reuse `rrdb`'s shared-use modules and their tests** (locks, safe saving, snapshots, restore, upgrade), copied at a recorded commit; make a common package later if both keep changing. | Tested code for the riskiest part. Copying leaves `rrdb` untouched. The database handling must be adapted, because `rrdb` rebuilds its database from source files while the hub's database is the record itself. | **Decided** (facility permission 2026-12-22) |
 | D-10 | **Identity from personal Windows logins:** account and computer are always recorded and linked to a person in the people list; approvers also confirm with a passphrase. Approvers are the manager and, when the manager is away or made the record, the director. | Facility decisions, 2026-12-22: no user system yet, but everyone has their own login. This guards against mistakes, not against someone who edits files in the folder (RK-14). | **Decided** (details proposed) |
 | D-11 | **Forms can be filled in while someone else edits**; the lock is taken only for the save (SHR-06). | `rrdb` has one person editing for a stretch. Here two operators may be at two microscopes. | Proposed: an addition to the `rrdb` model |
-| D-12 | **Photos are identified by suggestion, confirmed by a person**, with printed codes first and visual comparison second, all on the user's computer. | File names from phones carry no meaning, and staff should not have to rename files. A wrong silent match would damage the record more than an unfiled photo. | Proposed; labels need question 13 |
+| D-12 | **Photos are identified by suggestion, confirmed by a person**, with printed codes first and visual comparison second, all on the user's computer. | File names from phones carry no meaning, and staff should not have to rename files. A wrong silent match would damage the record more than an unfiled photo. | **Decided** for labels (2026-12-22); visual comparison proposed |
 
 ---
 
@@ -486,6 +491,8 @@ Consequences for this plan:
 | Own or shared Windows logins? | Each person has their own | D-10, REC-02, REC-03, REC-11 |
 | Who approves when the manager is away? | The director | D-10, DEV-04, REC-12 |
 | How do phone photos arrive? | By e-mail, then saved; names must be flexible, and automatic identification may be key | COL-04, COL-10 to COL-15, NFR-02, D-12 |
+| May printed labels be placed at gauges, desiccant columns, objective positions, and instruments? | Yes | COL-11, COL-15, D-12 |
+| How are photos sent? | At full resolution, with metadata | COL-11 can use the time taken; COL-14 stays as a check |
 | May `rrdb`'s shared-use code be reused under MIT? | Yes | D-09 |
 
 ### 8.2 Open
@@ -494,10 +501,8 @@ Question numbers are kept when others are answered.
 
 **Before M1**
 
-13. **Labels:** may small printed codes be placed beside each gauge, desiccant
-    column, objective position, and instrument?
 14. **Sample photos:** 20 to 50 existing inspection photos, as they arrive by
-    e-mail, to test names, formats, and size reduction.
+    e-mail, to test names, formats, and metadata.
 
 **Before M2**
 
@@ -554,7 +559,7 @@ Project risks:
 | Risk | Response |
 |---|---|
 | No widget has been released or validated; MicrotubuleWidget pins PSFWidget to one commit; PowerWidget has no database yet | The hub pins exact commits, moves to releases when they exist, and labels unqualified results (CTL-07); manual power entry until PowerWidget is ready (ANA-12) |
-| The mail program reduces photos or removes their time, or phones send HEIC, whose decoder needs a licence check (NFR-12) | Test with real samples in M1 (question 14); recommend sending at actual size as JPEG |
+| A photo arrives reduced or without its time by mistake, or as HEIC, whose decoder needs a licence check (NFR-12) | COL-14 warns; test with real samples in M1 (question 14) |
 | The network drive does not lock or rename files reliably | The self-test and the two-computer race test run on the real drive in M1, before records depend on it |
 | Facility time is taken by service visits and widget validation | Milestones have no penalty for slipping; the workbook remains valid until M6 |
 | Scope grows towards a general laboratory system | §1.2; changes go through the requirements table |
