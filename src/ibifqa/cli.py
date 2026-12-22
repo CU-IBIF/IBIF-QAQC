@@ -1,4 +1,4 @@
-"""Command line: ``ibifqa photos labels|scan|check|demo``."""
+"""Command line: ``ibifqa app``, ``ibifqa restore``, ``ibifqa photos ...``."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from ibifqa.photos.evaluate import evaluate, read_answers
 from ibifqa.photos.identify import DueTask, suggest
 from ibifqa.photos.inbox import Unreadable, scan
 from ibifqa.photos.labels import write_label_sheet
+from ibifqa.shared.locks import SharedError
 
 
 def read_tasks(path: Path, catalogue: Catalogue) -> list[DueTask]:
@@ -115,13 +116,33 @@ def _demo(args: argparse.Namespace, catalogue: Catalogue) -> int:
     return 0
 
 
+def _app(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.app.launch import run
+
+    return run(args.port)
+
+
+def _restore(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.shared.snapshots import restore
+
+    version = restore(args.snapshot, args.folder)
+    print(f"restored version {version} to {args.folder}; choose that folder in the hub")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser."""
     parser = argparse.ArgumentParser(prog="ibifqa", description="IBIF QA Hub")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    photos = parser.add_subparsers(dest="group", required=True).add_parser(
-        "photos", help="inspection photos"
-    )
+    groups = parser.add_subparsers(dest="group", required=True)
+    app = groups.add_parser("app", help="open the hub on this computer")
+    app.add_argument("--port", type=int)
+    app.set_defaults(run=_app, catalogue=None)
+    restore = groups.add_parser("restore", help="rebuild a data folder from a snapshot")
+    restore.add_argument("snapshot", type=Path, help="folder of one snapshot")
+    restore.add_argument("folder", type=Path, help="an existing, empty folder")
+    restore.set_defaults(run=_restore, catalogue=None)
+    photos = groups.add_parser("photos", help="inspection photos")
     photos.add_argument("--points", type=Path, dest="catalogue", help="inspection-point YAML file")
     commands = photos.add_subparsers(dest="command", required=True)
     labels = commands.add_parser("labels", help="write a PDF of printed labels")
@@ -150,7 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         status: int = args.run(args, load_catalogue(args.catalogue))
-    except (ValueError, OSError, CatalogueError) as exc:
+    except (ValueError, OSError, CatalogueError, SharedError) as exc:
         print(f"ibifqa: {exc}", file=sys.stderr)
         return 2
     return status

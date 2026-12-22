@@ -1,0 +1,260 @@
+"""Forms and photos (COL-01 to COL-04, COL-08, COL-12)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ibifqa.adapters.layout import BY_KIND
+from ibifqa.adapters.workbook import EXTRA, convert
+from ibifqa.photos.catalogue import Catalogue
+from ibifqa.photos.identify import DueTask, Suggestion
+from ibifqa.photos.inbox import Photo
+from ibifqa.services.schedule import RuleError, due, is_open
+from ibifqa.shared.folder import DataFolder
+from ibifqa.store.records import Reader, Record, Writer
+
+Row = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Forms:
+    """What each task code asks for, and which values are plausible."""
+
+    forms: dict[str, dict[str, Any]]
+    plausible: dict[str, tuple[float, float]]
+
+
+def load_forms(path: Path | None = None) -> Forms:
+    """Read the forms file of the data folder, or the draft that comes with the program."""
+    source = files("ibifqa") / "config" / "forms.yaml" if path is None else path
+    try:
+        data = yaml.safe_load(source.read_text("utf-8"))
+        limits = {str(u): (float(v[0]), float(v[1])) for u, v in data["plausible"].items()}
+        return Forms({str(k): dict(v) for k, v in data["forms"].items()}, limits)
+    except (yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
+        raise RuleError(f"The forms file cannot be used: {exc}") from None
+
+
+def items_for(forms: Forms, catalogue: Catalogue, code: str, asset: str) -> list[str]:
+    """Return the inspection items of a task: point IDs, or plain words."""
+    found: list[str] = []
+    for entry in forms.forms.get(code, {}).get("inspections", []):
+        if entry == "objectives":
+            found += [
+                p.id
+                for p in catalogue.points.values()
+                if p.asset == asset and (p.stand_in or p.magnification)
+            ]
+        elif entry not in catalogue.points or catalogue.points[entry].asset == asset:
+            found.append(entry)
+    return found
+
+
+def metrics_for(forms: Forms, code: str) -> dict[str, str]:
+    """Return the metrics of a task with their units."""
+    return dict(forms.forms.get(code, {}).get("measurements", {}))
+
+
+def due_tasks(reader: Reader, forms: Forms, catalogue: Catalogue) -> list[DueTask]:
+    """Return open tasks with the items they need photos of, for the photo inbox."""
+    tasks = []
+    for task in reader.all("task"):
+        if is_open(task):
+            items = items_for(forms, catalogue, str(task.data["code"]), str(task.data["asset"]))
+            points = frozenset(i for i in items if i in catalogue.points)
+            if points:
+                tasks.append(DueTask(task.id, due(task), points))
+    return tasks
+
+
+# -------------------------------------------------------------------- records
+
+
+def _filled(row: Row, keys: Sequence[str]) -> bool:
+    return any(row.get(k) not in (None, "") for k in keys)
+
+
+def problems(kind: str, rows: Sequence[Row], forms: Forms) -> list[str]:
+    """Return what must be put right before rows can be saved (COL-03)."""
+    found = []
+    for number, row in enumerate(rows, start=1):
+        name = row.get("item") or row.get("metric") or row.get("session") or f"row {number}"
+        for column in BY_KIND[kind].columns:
+            value = row.get(column.key)
+            if value is None or column.formula:
+                continue
+            if column.type == "number" and (isinstance(value, bool | str) or value != value):
+                found.append(f"{name}: {column.header} must be a number.")
+            if column.choices and value not in column.choices:
+                found.append(f"{name}: {column.header} cannot be {value!r}.")
+        if kind == "measurement" and row.get("value") is not None:
+            found += _measurement_problems(row, forms, str(name))
+        if kind == "inspection" and not row.get("item"):
+            found.append(f"{name}: say what was inspected.")
+        if row.get("status") in {"Warning", "Fail"} and not row.get("action"):
+            found.append(f"{name}: a {row['status']} needs a comment or action.")
+    return found
+
+
+def _measurement_problems(row: Row, forms: Forms, name: str) -> list[str]:
+    if not row.get("metric") or not row.get("unit"):
+        return [f"{name}: a value needs a metric and a unit."]
+    limits = forms.plausible.get(str(row["unit"]))
+    value = row["value"]
+    outside = (
+        limits
+        and isinstance(value, int | float)
+        and not limits[0] <= value <= limits[1]
+        and not row.get("comment")
+    )
+    if outside and limits:
+        return [
+            f"{name}: {value} {row['unit']} is outside {limits[0]:g} to {limits[1]:g}. "
+            "Correct it, or add a comment."
+        ]
+    return []
+
+
+def co2_error(rows: Sequence[Row]) -> float | None:
+    """Return readback minus independent reference, in percentage points (COL-08)."""
+    values = {r.get("metric"): r.get("value") for r in rows}
+    readback, reference = values.get("CO2 readback"), values.get("CO2 independent reference")
+    if readback is None or reference is None:
+        return None
+    return round(float(readback) - float(reference), 6)
+
+
+CO2_ERROR = "CO2 as-found error"
+
+
+def save_rows(
+    writer: Writer, task: Record, kind: str, rows: Sequence[Row], forms: Forms
+) -> list[Record]:
+    """Save the filled rows of a form as records of a task; empty rows are left out."""
+    sheet = BY_KIND[kind]
+    asked = {"measurement": ("value",), "inspection": ("reading", "status", "action")}
+    given = [
+        {k: v for k, v in row.items() if v not in (None, "")}
+        for row in rows
+        if _filled(row, asked.get(kind, tuple(c.key for c in sheet.columns)))
+    ]
+    if found := problems(kind, given, forms):
+        raise RuleError(" ".join(found))
+    error = co2_error(given) if kind == "measurement" else None
+    if error is not None:
+        given.append({**_shared_fields(given), "metric": CO2_ERROR, "value": error, "unit": "pp"})
+    saved = []
+    for row in given:
+        data: Row = {c.key: None for c in sheet.columns if not c.formula}
+        data |= {k: v for k, v in row.items() if k != "comment"}
+        if row.get("comment"):
+            data[EXTRA] = {"Comment": row["comment"]}  # a column of its own on export
+        data["task"] = task.id
+        data["asset"] = data.get("asset") or task.data["asset"]
+        saved.append(writer.put(kind, f"{sheet.prefix}-{uuid.uuid4().hex[:10]}", data, base=0))
+    if kind == "inspection":
+        link_photos(writer, task.id)
+    return saved
+
+
+def _shared_fields(rows: Sequence[Row]) -> Row:
+    row = next(r for r in rows if r.get("metric") == "CO2 independent reference")
+    return {k: row[k] for k in ("date", "session", "meter", "calibration_due") if k in row}
+
+
+# --------------------------------------------------------------------- photos
+
+
+def file_photo(
+    writer: Writer,
+    folder: DataFolder,
+    photo: Photo,
+    point: str,
+    task_id: str | None,
+    suggestion: Suggestion,
+    catalogue: Catalogue,
+) -> Record:
+    """File a photo under the item and task a person confirmed (COL-12)."""
+    if point not in catalogue.points:
+        raise RuleError(f"{point} is not in the list of inspection points.")
+    task = writer.get("task", task_id) if task_id else None
+    if task_id and task is None:
+        raise RuleError(f"There is no task {task_id}.")
+    if writer.get("photo", photo.sha256) is not None:
+        raise RuleError(f"{photo.name} has already been filed.")
+    digest, stored = folder.add_evidence(photo.path)
+    if digest != photo.sha256:
+        raise RuleError(f"{photo.name} changed since it was shown.")
+    record = writer.put(
+        "photo",
+        digest,
+        {
+            "point": point,
+            "asset": catalogue.points[point].asset,
+            "task": task_id,
+            "received_name": photo.name,
+            "stored": stored,
+            "taken": photo.taken.isoformat() if photo.taken else None,
+            "format": photo.format,
+            "width": photo.width,
+            "height": photo.height,
+            "has_location": photo.has_location,
+            "warnings": list(photo.warnings),
+            "suggested_point": suggestion.point,
+            "suggested_task": suggestion.task,
+            "suggested_because": list(suggestion.reasons),
+        },
+        base=0,
+    )
+    if task_id:
+        link_photos(writer, task_id)
+    return record
+
+
+def link_photos(writer: Writer, task_id: str) -> None:
+    """Name each photo of a task in the inspection of the same item, whichever came first."""
+    photos: dict[str, list[str]] = {}
+    for photo in writer.all("photo"):
+        if photo.data.get("task") == task_id:
+            photos.setdefault(photo.data["point"], []).append(photo.data["stored"])
+    for record in writer.all("inspection"):
+        stored = photos.get(str(record.data.get("item")))
+        if record.data.get("task") != task_id or not stored:
+            continue
+        named = [p.strip() for p in str(record.data.get("photo") or "").split(";") if p.strip()]
+        text = "; ".join(dict.fromkeys([*named, *stored]))
+        if text != record.data.get("photo"):
+            data = {**record.data, "photo": text}
+            writer.put("inspection", record.id, data, base=record.revision, reason="photo linked")
+
+
+def previous_photo(reader: Reader, point: str) -> Record | None:
+    """Return the latest filed photo of an item, to compare with a new one."""
+    photos = [p for p in reader.all("photo") if p.data["point"] == point]
+    return max(photos, key=lambda p: (p.data.get("taken") or p.at, p.seq), default=None)
+
+
+def correct(writer: Writer, record: Record, key: str, text: str, reason: str) -> Record:
+    """Correct one field of a record; the earlier value stays in its history (REC-01)."""
+    column = BY_KIND[record.kind].column(key)
+    if column.formula or key in {"id", "task"}:
+        raise RuleError(f"{column.header} cannot be corrected.")
+    if not reason.strip():
+        raise RuleError("Please give a reason.")
+    try:
+        value = convert(column, text)
+    except ValueError as exc:
+        raise RuleError(str(exc)) from None
+    if value is not None and column.choices and value not in column.choices:
+        raise RuleError(f"{column.header} must be one of: {', '.join(column.choices)}.")
+    if record.kind == "task" and key in {"status", "due", "completed"}:
+        raise RuleError("Change a task's date or status on the Today page.")
+    data = {**record.data, key: value}
+    return writer.put(record.kind, record.id, data, base=record.revision, reason=reason)

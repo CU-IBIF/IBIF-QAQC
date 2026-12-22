@@ -9,13 +9,14 @@ import random
 import shutil
 import sqlite3
 import time
+import traceback
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from ibifqa.shared import folder, home, locks, snapshots
+from ibifqa.shared import files, folder, home, locks, snapshots
 from ibifqa.shared.folder import ConflictError, DataFolder, version_name
 from ibifqa.shared.identity import Actor
 from ibifqa.shared.locks import (
@@ -240,6 +241,29 @@ def test_computer_that_slept_through_many_saves(
     assert shared.version() == 40
 
 
+@pytest.mark.req("SHR-04", "NFR-04")
+def test_someone_saves_right_after(
+    shared: DataFolder,
+    other: DataFolder,
+    ann: Session,
+    bob: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save that went through is never reported as failed."""
+    real = files.create_only
+
+    def then_bob(tmp: Path, path: Path) -> None:
+        real(tmp, path)
+        monkeypatch.setattr(folder, "create_only", real)
+        (shared.home / "state" / EDIT).unlink()
+        other.change(bob, BOB, "b", put("b"))
+
+    monkeypatch.setattr(folder, "create_only", then_bob)
+    shared.change(ann, ANN, "a", put("a"))
+    with shared.read() as reader:
+        assert [r.id for r in reader.all("note")] == ["a", "b"]
+
+
 @pytest.mark.req("SHR-05", "NFR-04")
 @pytest.mark.parametrize("step", ["copy", "fsync", "check", "create", "lock"])
 def test_interruption_leaves_the_old_version(
@@ -331,13 +355,21 @@ def _work(home_path: str, local: str, name: str, saves: int, result: str) -> Non
     Path(result).write_text(json.dumps([done, conflicts]))
 
 
+def _guarded(*args: object) -> None:
+    """Run a worker, keeping its error where the test can show it."""
+    try:
+        _work(*args)  # type: ignore[arg-type]
+    except BaseException:
+        Path(str(args[-1])).write_text(json.dumps(traceback.format_exc()))
+
+
 @pytest.mark.req("NFR-04", "SHR-02", "SHR-04", "SHR-05")
 def test_race_between_computers(shared: DataFolder, tmp_path: Path) -> None:
     """Every save reported as saved is there, once, whoever else was saving."""
     context = multiprocessing.get_context("spawn")
     workers = [
         context.Process(
-            target=_work,
+            target=_guarded,
             args=(str(shared.home), str(tmp_path / f"w{i}"), f"w{i}", 10, str(tmp_path / f"r{i}")),
         )
         for i in range(4)
@@ -348,6 +380,7 @@ def test_race_between_computers(shared: DataFolder, tmp_path: Path) -> None:
         worker.join(60)
         assert worker.exitcode == 0
     results = [json.loads((tmp_path / f"r{i}").read_text()) for i in range(4)]
+    assert not [r for r in results if isinstance(r, str)], "\n".join(map(str, results))
     assert [done for done, _ in results] == [10] * 4
     with shared.read() as reader:
         found = sorted(r.id for r in reader.all("note"))

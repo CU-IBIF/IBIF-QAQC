@@ -1,0 +1,119 @@
+"""Entry point of the Streamlit app; start it with ``ibifqa app``."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import streamlit as st
+from streamlit.navigation.page import StreamlitPage as Page
+
+from ibifqa.app import pages
+from ibifqa.app.context import PROBLEMS, Context, app_session, flash, show_flash, sidebar
+from ibifqa.services import people
+from ibifqa.shared import home as homes
+from ibifqa.shared.folder import DataFolder
+from ibifqa.shared.identity import Actor, account_name, computer_name
+from ibifqa.shared.locks import MAINTENANCE, SharedError, read_lock
+
+
+def _choose_folder(local: Path) -> None:
+    st.title("IBIF QA Hub")
+    st.write("Choose the shared data folder on the network drive. You can change it later.")
+    path = st.text_input("Folder")
+    use, make = st.columns(2)
+    if use.button("Use this data folder", type="primary", disabled=not path):
+        _switch(local, lambda: DataFolder(Path(path), local))
+    if make.button("Create a new one in this empty folder", disabled=not path):
+        _switch(local, lambda: DataFolder.create(Path(path), local))
+
+
+def _switch(local: Path, open_folder: Callable[[], DataFolder]) -> None:
+    try:
+        folder = open_folder()
+        homes.check_writable(folder.home)
+    except (SharedError, OSError) as exc:
+        st.error(str(exc))
+        return
+    homes.remember(local, folder.home)
+    st.rerun()
+
+
+def _introduce(folder: DataFolder) -> None:
+    """Ask a new account for a name, once."""
+    st.title("Welcome")
+    account = account_name()
+    st.write(f"The account **{account}** is not on the people list yet.")
+    name = st.text_input("Your name, as it should appear on records")
+    if st.button("Add me", type="primary", disabled=not name.strip()):
+        actor = Actor(name.strip(), account, computer_name())
+        try:
+            session = app_session(str(folder.home))
+            folder.change(session, actor, "people", lambda w: people.add_me(w, name))
+        except PROBLEMS as exc:
+            st.error(str(exc))
+        else:
+            flash(f"Hello {name.strip()}.")
+            st.rerun()
+
+
+def main() -> None:
+    """Show the page that fits this computer's state."""
+    st.set_page_config("IBIF QA Hub", layout="wide")
+    local = homes.local_root()
+    try:
+        folder = homes.open_home(local)
+    except (SharedError, OSError, ValueError) as exc:
+        st.error(str(exc))
+        st.caption("Drafts stay on this computer.")
+        st.button("Try again")
+        with st.expander("Use another data folder"):
+            _choose_folder(local)
+        return
+    if folder is None:
+        _choose_folder(local)
+        return
+    try:
+        session = app_session(str(folder.home))
+        busy = read_lock(folder.home, MAINTENANCE)
+        if busy and not busy.stale and busy.session != session.id:
+            st.info(f"Maintenance is running: {busy.describe()}. Try again in a few minutes.")
+            st.button("Try again")
+            return
+        with folder.read() as reader:
+            actor = people.me(reader)
+            if actor is None:
+                _introduce(folder)
+                return
+            holder = sidebar(folder, session, reader, actor)
+            context = Context(folder, session, reader, actor, holder)
+            _navigate(context)
+    except (SharedError, OSError) as exc:
+        st.error(str(exc))
+        st.button("Try again")
+
+
+def _navigate(context: Context) -> None:
+    def page(show: Callable[[Context], None], title: str, *, default: bool = False) -> Page:
+        def run() -> None:
+            show_flash()
+            show(context)
+
+        return st.Page(run, title=title, url_path=title.lower().replace(" ", "-"), default=default)
+
+    record = page(pages.record, "Record")
+    st.session_state["page.record"] = record
+    chosen = st.navigation(
+        [
+            page(pages.today, "Today", default=True),
+            record,
+            page(pages.photos, "Photo inbox"),
+            page(pages.data, "Data"),
+            page(pages.settings, "Settings"),
+        ]
+    )
+    chosen.run()
+
+
+if __name__ == "__main__":
+    main()

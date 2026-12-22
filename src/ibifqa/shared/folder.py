@@ -222,7 +222,7 @@ class DataFolder:
                     "Nothing was saved: someone else saved first. Look again and repeat."
                 ) from None
             upload = None
-            if self.version() != base + 1 or not (target.parent / version_name(base)).exists():
+            if not (target.parent / version_name(base)).exists() or not self._is_newest(target):
                 # This computer slept through so many saves that the number it
                 # just took had been used and removed as old.
                 target.unlink(missing_ok=True)
@@ -239,6 +239,19 @@ class DataFolder:
             if upload is not None:
                 with contextlib.suppress(OSError):
                     upload.unlink(missing_ok=True)
+
+    def _is_newest(self, target: Path) -> bool:
+        """Whether a file just published is the newest, or the next one was built on it.
+
+        Someone may well save right after us. That is a conflict only if there
+        is a gap between our file and theirs.
+        """
+        names = [m for p in target.parent.iterdir() if (m := _NAME.match(p.name))]
+        numbers = {int(m[1]) for m in names}
+        mine = _NAME.match(target.name)
+        assert mine is not None
+        later = range(int(mine[1]), max(numbers) + 1)
+        return all(n in numbers for n in later)
 
     # ------------------------------------------------------------ evidence
 
