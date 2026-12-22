@@ -8,13 +8,13 @@ from pathlib import Path
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage as Page
 
-from ibifqa.app import filing, lenses, pages
+from ibifqa.app import filing, lenses, pages, registers, results
 from ibifqa.app.context import PROBLEMS, Context, app_session, flash, show_flash, sidebar
 from ibifqa.services import people
 from ibifqa.shared import home as homes
-from ibifqa.shared.folder import DataFolder
+from ibifqa.shared.folder import DataFolder, UpgradeNeededError
 from ibifqa.shared.identity import Actor, account_name, computer_name
-from ibifqa.shared.locks import MAINTENANCE, SharedError, read_lock
+from ibifqa.shared.locks import MAINTENANCE, Session, SharedError, read_lock
 
 
 def _choose_folder(local: Path) -> None:
@@ -88,9 +88,26 @@ def main() -> None:
             holder = sidebar(folder, session, reader, actor)
             context = Context(folder, session, reader, actor, holder)
             _navigate(context)
+    except UpgradeNeededError as exc:
+        _upgrade(folder, session, str(exc))
     except (SharedError, OSError) as exc:
         st.error(str(exc))
         st.button("Try again")
+
+
+def _upgrade(folder: DataFolder, session: Session, why: str) -> None:
+    """Offer to upgrade the records of an older hub (REC-10)."""
+    st.title("Upgrade")
+    st.write(f"{why} Everyone else must close the hub first. A copy of the old records is kept.")
+    if st.button("Upgrade now", type="primary"):
+        account = account_name()
+        try:
+            folder.upgrade(session, Actor(account, account, computer_name()))
+        except SharedError as exc:
+            st.error(str(exc))
+        else:
+            flash("The records were upgraded.")
+            st.rerun()
 
 
 def _navigate(context: Context) -> None:
@@ -102,15 +119,22 @@ def _navigate(context: Context) -> None:
         return st.Page(run, title=title, url_path=title.lower().replace(" ", "-"), default=default)
 
     chosen = st.navigation(
-        [
-            page(pages.today, "Today", default=True),
-            page(filing.show, "Image files"),
-            page(pages.forms, "Forms"),
-            page(pages.photos, "Photo inbox"),
-            page(lenses.show, "Objectives"),
-            page(pages.data, "Data"),
-            page(pages.settings, "Settings"),
-        ]
+        {
+            "Daily": [
+                page(pages.today, "Today", default=True),
+                page(filing.show, "Image files"),
+                page(results.show, "Results"),
+                page(pages.forms, "Forms"),
+                page(pages.photos, "Photo inbox"),
+            ],
+            "Now and then": [
+                page(registers.problems, "Problems"),
+                page(registers.service, "Service"),
+                page(lenses.show, "Objectives"),
+                page(registers.show, "Registers"),
+            ],
+            "Hub": [page(pages.data, "Data"), page(pages.settings, "Settings")],
+        }
     )
     chosen.run()
 

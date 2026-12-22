@@ -17,6 +17,7 @@ import streamlit as st
 from ibifqa.adapters import workbook
 from ibifqa.adapters.layout import BY_KIND, SHEETS, Type
 from ibifqa.app import filing
+from ibifqa.app import results as result_page
 from ibifqa.app.context import PROBLEMS, Context, flash, sessions
 from ibifqa.photos.catalogue import FACILITY, Catalogue
 from ibifqa.photos.engraving import read_barrel
@@ -30,7 +31,7 @@ from ibifqa.photos.inbox import (
     read_photo,
     with_text,
 )
-from ibifqa.services import collect, people, schedule
+from ibifqa.services import collect, people, problems, registers, results, schedule
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
 from ibifqa.shared.files import copy_to_temp, create_only
@@ -102,11 +103,16 @@ def today(ctx: Context) -> None:
 
 
 def _loose_ends(ctx: Context) -> None:
-    """Point out open tasks that look finished."""
+    """Point out open tasks that look finished, and what else needs attention."""
     ends = schedule.loose_ends(ctx.reader)
     if ends:
         lines = [f"- **{t.id}** ({t.data['asset']} {t.data['code']}) {why}" for t, why in ends]
         st.warning("Still open, but looks done:\n" + "\n".join(lines))
+    others = registers.attention(ctx.reader, date.today())
+    if count := len(problems.unsolved(ctx.reader)):
+        others.append(f"{count} open problem(s)")
+    if others:
+        st.info(" · ".join(others))
 
 
 def _check_off(ctx: Context, tasks: list[Record], now: date) -> None:
@@ -342,6 +348,9 @@ def forms(ctx: Context) -> None:
         start = [{"item": c} for c in asked["checks"]]
         keys = ["item", "reading", "status", "action"]
         tables["inspection"] = _editor(ctx, task, "inspection", start, keys)
+    used = collect.references_for(known, tables.get("measurement", []))
+    for text in filter(None, (registers.material_problem(ctx.reader, m, when) for m in used)):
+        st.warning(f"{text}. Its readings will be marked. Put it right on the **Registers** page.")
     st.caption("Leave out what was not measured. A row can be added for another laser line.")
     left, right = st.columns([1, 3])
     minutes = left.number_input("Minutes (optional)", 0.0, value=None, key=f"min.{task.id}")
@@ -559,7 +568,11 @@ def _view(photo: Photo, catalogue: Catalogue, point: str) -> str:
 def data(ctx: Context) -> None:
     """Import and export the workbook, correct records, and show the history."""
     st.title("Data")
-    load, save, fix, past = st.tabs(["Import", "Export", "Correct a record", "History"])
+    find, load, save, fix, past = st.tabs(
+        ["Search", "Import", "Export", "Correct a record", "History"]
+    )
+    with find:
+        _search(ctx)
     with load:
         _import(ctx)
     with save:
@@ -576,6 +589,30 @@ def data(ctx: Context) -> None:
         _correct(ctx)
     with past:
         _history(ctx)
+
+
+def _search(ctx: Context) -> None:
+    """Find records by any words in them (REC-06)."""
+    text = st.text_input(
+        "Find", placeholder="Task, instrument, lot, person, status, date (2026-12), …"
+    )
+    if not text.strip():
+        st.caption("All words must be in the record. Results are newest first.")
+        return
+    found = results.search(ctx.reader, text)
+    titles = {s.kind: s.name for s in SHEETS}
+    rows = [
+        {
+            "Kind": titles.get(r.kind, r.kind.replace("_", " ").capitalize()),
+            "Record": line,
+            "By": r.person,
+            "On": r.at[:10],
+        }
+        for r, line in found
+    ]
+    st.caption(f"{len(rows)} found" + (" (the newest are shown)" if len(rows) == 200 else ""))
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
 
 
 def _import(ctx: Context) -> None:
@@ -700,9 +737,35 @@ def _history(ctx: Context) -> None:
 # ------------------------------------------------------------------- settings
 
 
+def _unlocked(ctx: Context) -> bool:
+    """Ask for the password once per browser window, if there is one (SHR-10)."""
+    known = people.setting(ctx.reader, people.PASSWORD)
+    if not known or st.session_state.get("unlocked") == known["hash"]:
+        return True
+    typed = st.text_input("Password", type="password")
+    if typed and people.check_password(ctx.reader, typed):
+        st.session_state["unlocked"] = known["hash"]
+        st.rerun()
+    if typed:
+        st.error("This is not the password.")
+    return False
+
+
+def _password(ctx: Context) -> None:
+    st.subheader("Password for this page")
+    st.caption("Keeps settings from being changed by mistake.")
+    new = st.text_input("New password; empty for none", type="password", key="password.new")
+    if st.button("Save password", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+        "settings password", lambda w: people.set_password(w, new), "The password was saved."
+    ):
+        st.rerun()
+
+
 def settings(ctx: Context) -> None:
     """Show and change the folders, the people list, and snapshots."""
     st.title("Settings")
+    if not _unlocked(ctx):
+        return
     st.subheader("Data folder")
     st.code(str(ctx.folder.home), language=None)
     with st.expander("Move the data to another folder"):
@@ -722,6 +785,7 @@ def settings(ctx: Context) -> None:
                 st.rerun()
 
     filing.setting(ctx)
+    result_page.setting(ctx)
 
     st.subheader("Snapshots")
     current = people.setting(ctx.reader, "snapshot_folder", "")
@@ -774,6 +838,8 @@ def settings(ctx: Context) -> None:
             "people", lambda w: people.add_person(w, account, name), f"{name} was saved."
         ):
             st.rerun()
+
+    _password(ctx)
 
     st.subheader("Open now")
     for person in sessions(ctx.folder.home):

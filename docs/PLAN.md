@@ -137,12 +137,12 @@ corrections add a revision and the original stays readable.
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
 | COL-01 | The system shall provide a form only for tasks with readings (monthly power and grid, live-cell and cooling, CO₂, laser before and after service), with only the fields that task needs. | M | M1 | UN-02 |
-| COL-02 | Forms shall take asset and task from the schedule and fill in the laser lines used last time; objective, reference lot, and meter shall be filled in from the last approved setup once setups can be approved. | M | M1 | UN-02 |
+| COL-02 | Forms shall take asset and task from the schedule, fill in the laser lines used last time, and take the reference or meter of each reading from the forms file, so that none of these is typed. | M | M1 | UN-02 |
 | COL-03 | Forms shall check units, plausible ranges, and required fields on entry, and accept an out-of-range value only with a comment. | M | M1 | UN-02, UN-05 |
 | COL-04 | The system shall accept photos from files and a shared photo inbox folder (photos e-mailed from a phone and saved there), store them with SHA-256, and show the reference photo beside the new one. | M | M1 | UN-02, UN-09 |
 | COL-05 | The system shall record microscope files on shared storage by path, size, SHA-256, and the name they had before, without uploading or copying them. | M | M1 | UN-09, UN-02 |
 | COL-06 | The system shall accept actual minutes per task as an optional entry. | M | M1 | UN-01, UN-14 |
-| COL-07 | A repeat measurement shall link to the original with a reason; the original shall stay visible. | M | M1 | UN-10, UN-06 |
+| COL-07 | A finished task can be repeated with a reason. The repeat shall have its own ID made from the original's (`Q01-08R1`), so that its files and readings are its own; the original shall stay unchanged. | M | M1 | UN-10, UN-06 |
 | COL-08 | The CO₂ form shall record setpoint, readback, independent reference value, reference ID and calibration due, temperature, and compute the as-found error in percentage points. | M | M1 | UN-02, UN-08 |
 | COL-09 | A started form shall be kept as a draft on that computer through a page reload, a lost network drive, or a closed program. | M | M1 | UN-02, UN-17 |
 | COL-10 | Photos shall be accepted under **any file name**, including repeated names such as `image0.jpg`, in PNG, TIFF, and JPEG; the received file shall be stored unchanged and shown by task, asset, and item, with its received name kept. | M | M1 | UN-02, UN-09 |
@@ -187,7 +187,7 @@ corrections add a revision and the original stays readable.
 
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
-| DEV-01 | The system shall keep a deviation register with the fields of the workbook sheet, linked to the task, results, and asset or mode concerned. | M | M1 | UN-06 |
+| DEV-01 | The system shall keep a deviation register with the fields of the workbook sheet, linked to the task, results, and asset or mode concerned. The outcome Problem shall open an entry by itself; only what was done is needed to close it. | M | M1 | UN-06 |
 | DEV-02 | A Warning or Fail shall create an entry in the review queue; the reviewer shall close it with a reason or open a deviation from it. | M | M3 | UN-06, UN-04 |
 | DEV-03 | A deviation shall follow defined states (Open, Hold, Restricted, Monitoring, Released, Closed) with permitted transitions only. | M | M3 | UN-06 |
 | DEV-04 | Release from Hold or Restricted shall need linked repeat evidence, the requalification criterion, and the signature of a listed approver (manager or director); the system shall never release on its own. | M | M3 | UN-06, UN-10 |
@@ -388,13 +388,13 @@ the move and the record, the page finds the file and offers to record it.
 | **Forms** | Operator | Readings of the few tasks that have some |
 | **Photo inbox** | Operator | New photos with suggestions, confirm or correct, unidentified photos |
 | **Objectives** | Operator, manager | List per microscope with reference photos; add one from its photos |
-| **Results inbox** | Operator, reviewer | New widget sessions, proposed task match, late PCs |
+| **Results** | Operator, reviewer | New widget sessions with their proposed task, late PCs; history by comparable series; widget reports; SR and non-SR pairs |
 | **Trends** | Manager | Levey-Jennings charts, baselines, events |
 | **Weekly review** | Reviewer | Queue, missing evidence, sign the review |
-| **Deviations** | Manager | Register, state changes, release |
+| **Problems** | Operator, manager | Deviations: opened by the outcome Problem, state changes, repeats, release |
 | **Service** | Manager | Due dates, visits, before and after comparison |
 | **Status board** | Everyone | Fit for use per instrument and mode, export |
-| **Registers** | Manager | Assets, objectives, materials, metrics, studies |
+| **Registers** | Manager | Instruments, references and meters; two entries for one instrument merged |
 | **Reports and data** | Manager, QA | Reports, search, export, audit trail |
 | **Maintenance** | Administrator | Data folder, people, lock history, snapshots, restore, versions, import |
 
@@ -546,9 +546,11 @@ Question numbers are kept when others are answered.
 **Before M2**
 
 6. **Is PSFWidget or MicrotubuleWidget running on any acquisition PC now**,
-   and may its backups go to the network drive? Which PC is first?
-7. **Exact IDs:** which widget instrument ID each asset
-   uses. Is the Axioplan the same instrument as the Zeiss THC widefield? On
+   and may its backups go to the network drive? Which PC is first? Until this is
+   known, the hub does not start analyses itself (ANA-05); the widgets already
+   do that on a schedule.
+7. **Exact IDs:** the hub asks once which instrument each widget ID is, so no
+   list is needed. Is the Axioplan the same instrument as the Zeiss THC widefield? On
    which microscope is the Mai Tai?
 8. **File formats** from the ImageXpress, Olympus TIRF, and widefield systems:
    the widgets read ND2, LIF, CZI, and TIFF only.

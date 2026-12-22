@@ -71,8 +71,20 @@ PRAGMA user_version = {SCHEMA_VERSION};
 """
 
 
+UPGRADES: dict[int, str] = {}
+"""SQL that brings a database from the version given by its key to the next one.
+
+An upgrade may add tables, indexes, and views, but never change the columns the
+hashes cover.
+"""
+
+
 class StoreError(RuntimeError):
     """The database cannot be used; the message says why."""
+
+
+class OutdatedError(StoreError):
+    """The database was written by an older hub and must be upgraded first."""
 
 
 class ChangedError(StoreError):
@@ -268,16 +280,35 @@ def create(path: Path) -> None:
         connection.executescript(_SCHEMA)
 
 
-def check_schema(connection: sqlite3.Connection) -> None:
-    """Refuse a database this program does not know."""
+def check_schema(connection: sqlite3.Connection, *, old: bool = False) -> None:
+    """Refuse a database this program does not know; ``old`` allows one it can upgrade."""
     found = connection.execute("PRAGMA user_version").fetchone()[0]
     if found > SCHEMA_VERSION:
         raise StoreError("the records were written by a newer hub; install that version")
+    if 0 < found < SCHEMA_VERSION:
+        if old:
+            return
+        raise OutdatedError("the records were written by an older hub and need an upgrade")
     if found != SCHEMA_VERSION:
         raise StoreError("this is not a hub database")
 
 
-def verify(path: Path) -> int:
+def upgrade(path: Path, actor: Actor, version: int, session: str) -> None:
+    """Bring a working copy of an older database up to date and publish it (REC-10).
+
+    If this fails the copy is unusable; the caller discards it.
+    """
+    with _connect(str(path)) as connection:
+        check_schema(connection, old=True)
+        found = connection.execute("PRAGMA user_version").fetchone()[0]
+        for step in range(found, SCHEMA_VERSION):
+            connection.executescript(UPGRADES[step])
+            connection.execute(f"PRAGMA user_version = {step + 1}")
+        purpose = f"upgrade from {found} to {SCHEMA_VERSION}"
+        Writer(connection, actor).publish(version, purpose, session)
+
+
+def verify(path: Path, *, old: bool = False) -> int:
     """Check a database file completely; return the number of revisions.
 
     Raises
@@ -286,7 +317,7 @@ def verify(path: Path) -> int:
         If the file is damaged, or a row was changed, added, or removed outside the hub.
     """
     with _connect(f"{path.resolve().as_uri()}?mode=ro", uri=True) as connection:
-        check_schema(connection)
+        check_schema(connection, old=old)
         if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise StoreError("the database file is damaged")
         previous, count = "", 0

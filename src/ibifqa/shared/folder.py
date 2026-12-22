@@ -50,6 +50,10 @@ def _discard(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+class UpgradeNeededError(SharedError):
+    """The records are older than this program."""
+
+
 class DataFolder:
     """One data folder, with this computer's local copies.
 
@@ -118,6 +122,7 @@ class DataFolder:
             version = self.version()
             path = self.local / version_name(version)
             if path.exists():
+                self._check_schema(path)
                 return version, path
             source = self.home / "db" / version_name(version)
             try:
@@ -135,8 +140,49 @@ class DataFolder:
             return version, path
         raise SharedError("The records keep changing; try again.")
 
+    def upgrade(self, session: Session, actor: Actor) -> None:
+        """Upgrade the records of an older hub, after keeping a copy of them (REC-10).
+
+        Nobody else may have the hub open (SHR-08).
+        """
+        with session.maintenance():
+            version = self.version()
+            source = self.home / "db" / version_name(version)
+            target = self.home / "db" / version_name(version + 1)
+            kept = self.home / "before-upgrade" / version_name(version)
+            work = temp_name(self.local / version_name(version + 1))
+            try:
+                kept.parent.mkdir(exist_ok=True)
+                shutil.copyfile(source, work)
+                records.verify(work, old=True)
+                if not kept.exists():
+                    create_only(copy_to_temp(work, kept), kept)
+                if sha256(kept) != sha256(work):
+                    raise SharedError("Not upgraded: the copy of the old records is damaged.")
+                records.upgrade(work, actor, version + 1, session.id)
+                self._check(work, version + 1)
+                session.require_edit()
+                create_only(copy_to_temp(work, target), target)
+                session.events.add("records upgraded", version=version + 1)
+            except (OSError, records.StoreError) as exc:
+                raise SharedError(f"The records were not upgraded: {exc}") from exc
+            finally:
+                _discard(work)
+
     @staticmethod
-    def _check(path: Path, version: int) -> None:
+    def _check_schema(path: Path) -> None:
+        """Refuse records of another hub version, also in a copy made earlier."""
+        try:
+            with records.read(path):
+                pass
+        except records.OutdatedError as exc:
+            raise UpgradeNeededError(f"{str(exc).capitalize()}.") from None
+        except records.StoreError as exc:
+            raise SharedError(f"The records cannot be used: {exc}.") from None
+
+    @classmethod
+    def _check(cls, path: Path, version: int) -> None:
+        cls._check_schema(path)
         try:
             records.verify(path)
             with records.read(path) as reader:

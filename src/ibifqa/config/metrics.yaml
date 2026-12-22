@@ -1,0 +1,21 @@
+# What the widgets' metrics mean (ANA-08). Raise a metric's version when its
+# definition changes: results before and after are then never put in one series.
+# Metrics that are not listed are stored but not shown.
+# MicrotubuleWidget's signal_level is left out on purpose: the widget does not
+# record exposure or laser power, so its values cannot be compared safely.
+
+metrics:
+  integrated_intensity:
+    {tool: PSFWidget, name: Bead brightness, unit: AU, value: median, version: 1, settings: true,
+     definition: "Median background-corrected signal of the accepted beads (sensitivity check)",
+     caveat: "Relative only: compare the same objective, channel, settings, and bead lot"}
+  background:
+    {tool: PSFWidget, name: Background, unit: AU, value: median, version: 1, settings: true,
+     definition: "Median local background of the accepted beads", caveat: "Includes the camera offset"}
+  fwhm_x_um: {tool: PSFWidget, name: Width X, unit: µm, value: median, version: 1, definition: "Median FWHM in X, corrected for bead size if the settings say so", caveat: ""}
+  fwhm_y_um: {tool: PSFWidget, name: Width Y, unit: µm, value: median, version: 1, definition: "Median FWHM in Y, corrected for bead size if the settings say so", caveat: ""}
+  fwhm_z_um: {tool: PSFWidget, name: Width Z, unit: µm, value: median, version: 1, definition: "Median FWHM in Z, corrected for bead size if the settings say so", caveat: ""}
+  accepted_beads: {tool: PSFWidget, name: Accepted beads, unit: "", value: median, version: 1, definition: "Number of beads that passed all checks", caveat: ""}
+  lateral_width_mean: {tool: MicrotubuleWidget, name: Microtubule width, unit: nm, value: value, version: 1, definition: "Mean lateral FWHM of the accepted segments", caveat: "Apparent width; includes the size of the microtubule and its label"}
+  axial_width_mean: {tool: MicrotubuleWidget, name: Microtubule axial width, unit: nm, value: value, version: 1, definition: "Mean axial FWHM of the accepted segments", caveat: ""}
+  snr_median: {tool: MicrotubuleWidget, name: SNR, unit: "", value: value, version: 1, definition: "Median signal-to-noise ratio of the accepted segments", caveat: "Not yet agreed as the programme's SNR (plan question 10)"}

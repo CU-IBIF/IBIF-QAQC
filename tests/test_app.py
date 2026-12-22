@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from streamlit.testing.v1 import AppTest
 from ibifqa.app import context, launch
 from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.photos.synthetic import render, save
-from ibifqa.services import collect, people
+from ibifqa.services import collect, people, schedule
 from ibifqa.services.schedule import RuleError
 from ibifqa.shared import home as homes
 from ibifqa.shared.folder import DataFolder
@@ -176,7 +177,7 @@ def test_server_answers_only_this_computer(tmp_path: Path) -> None:
 
 
 PAGE = """
-from ibifqa.app import context, filing, lenses, pages
+from ibifqa.app import context, filing, lenses, pages, registers, results
 from ibifqa.services import people
 from ibifqa.shared import home
 folder = home.open_home(home.local_root())
@@ -341,3 +342,100 @@ def test_data_and_settings_pages(folder: DataFolder, tmp_path: Path) -> None:
     assert "same drive" in app.warning[0].value
     press(app, "Take a snapshot now")
     assert "Taken and checked" in app.success[-1].value
+
+
+@pytest.mark.req("DEV-01", "COL-07")
+def test_problem_is_followed_up(folder: DataFolder) -> None:
+    session = Session(folder.home)
+
+    def fail(writer: Any) -> None:
+        task = writer.get("task", "Q05-01")
+        schedule.finish(writer, task, date.today(), note="N2 low", problem=True)
+
+    folder.change(session, ANN, "x", fail)
+    session.stop()
+    assert any("1 open problem" in i.value for i in run().info)
+    app = show("registers.problems")
+    press(app, "Plan repeat")
+    app = show("registers.problems")
+    next(t for t in app.text_input if t.label == "What was done").input("bottle changed").run()
+    next(s for s in app.selectbox if s.label == "State").select("Closed").run()
+    press(app, "Save")
+    assert "No open problems" in show("registers.problems").success[0].value
+    with folder.read() as reader:
+        assert reader.get("task", "Q05-01R1") is not None
+
+
+@pytest.mark.req("SVC-01", "SVC-02", "AST-01")
+def test_service_and_registers(folder: DataFolder) -> None:
+    session = Session(folder.home)
+    data = {"asset": "SP8", "equipment": "Leica SP8", "last": "Aug 2025", "next_due": "Aug 2026"}
+    folder.change(session, ANN, "x", lambda w: w.put("service", "SP8", data, base=0))
+    session.stop()
+    assert any("Service of SP8: overdue" in i.value for i in run().info)
+    app = show("registers.service")
+    assert app.dataframe[0].value["Next due"].tolist() == ["≈ Aug 2026"]
+    press(app, "Record visit")
+    app = show("registers.service")
+    assert app.dataframe[0].value["Last service"].tolist() == [date.today().isoformat()]
+    app = show("registers.show")
+    assert "FAC, SP8" in app.info[0].value
+    press(app, "Add them")
+    app = show("registers.show")
+    assert not app.info
+    next(t for t in app.text_input if t.key == "merge.reason").input("test").run()
+    press(app, "Merge")
+    assert any("same instrument" in c.value for c in show("registers.show").caption)
+
+
+@pytest.mark.req("SHR-10")
+def test_settings_ask_for_the_password(folder: DataFolder) -> None:
+    session = Session(folder.home)
+    folder.change(session, ANN, "x", lambda w: people.set_password(w, "correct horse"))
+    session.stop()
+    app = show("pages.settings")
+    assert not app.button
+    app.text_input[0].input("wrong").run()
+    assert "not the password" in app.error[0].value
+    app.text_input[0].input("correct horse").run()
+    assert any(b.label == "Save password" for b in app.button)
+
+
+@pytest.mark.req("REC-10")
+def test_upgrade_is_offered(folder: DataFolder, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ibifqa.store import records
+
+    monkeypatch.setattr(records, "SCHEMA_VERSION", 2)
+    monkeypatch.setattr(records, "UPGRADES", {1: "CREATE TABLE extra (name TEXT) STRICT;"})
+    app = run()
+    assert app.title[0].value == "Upgrade"
+    press(app, "Upgrade now")
+    assert app.title[0].value == "Today"
+
+
+@pytest.mark.req("ANA-04", "AST-02", "REC-06", "NFR-06")
+def test_results_are_filed(folder: DataFolder, tmp_path: Path) -> None:
+    add_task(folder, "Q05-06", "PSF")
+    add_task(folder, "Q05-08", "PAIR")
+    assert "Choose the folders" in show("results.show").info[0].value
+    source = Path(__file__).with_name("data") / "widgets"
+    shutil.copytree(source, tmp_path / "backups")
+    (tmp_path / "backups" / "other_20270101T000000Z.sqlite").write_text("x")
+    app = show("pages.settings")
+    next(t for t in app.text_area).input(str(tmp_path / "backups")).run()
+    press(app, "Save result folders")
+    app = show("results.show")
+    assert "sha256 file is missing" in app.error[0].value
+    press(app, "Save")  # the instrument is suggested from its name
+    assert "zeiss-lsm980 is 980" in app.success[0].value
+    app = show("results.show")
+    press(app, "File 3 result(s)")
+    app = show("results.show")
+    assert any("New: 1" in s.value for s in app.subheader)
+    with folder.read() as reader:
+        assert len(reader.all("widget_session")) == 3
+        assert len(reader.all("bpae")) == 1
+    app = show("pages.data")
+    app.text_input[0].input("Q05-08 airyscan").run()
+    assert not app.exception
+    assert "2 found" in " ".join(c.value for c in app.caption)

@@ -146,7 +146,7 @@ def restore(snapshot: Path, home: Path) -> int:
         for name, digest in manifest["files"].items():
             if sha256(snapshot / name) != digest:
                 raise SharedError(f"{name} in the snapshot is damaged.")
-        records.verify(snapshot / DATABASE)
+        records.verify(snapshot / DATABASE, old=True)
         version = int(manifest["version"])
         for name in ("db", "evidence", "inbox", "state"):
             (home / name).mkdir()

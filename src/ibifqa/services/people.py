@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import os
 from typing import Any
 
 from ibifqa.services.schedule import RuleError
@@ -55,3 +58,36 @@ def set_setting(writer: Writer, name: str, value: Any, reason: str) -> Record:
     record = writer.get("setting", name)
     base = record.revision if record else 0
     return writer.put("setting", name, {"value": value}, base=base, reason=reason)
+
+
+PASSWORD = "settings_password"
+
+
+def _digest(password: str, salt: bytes) -> str:
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
+
+
+def has_password(reader: Reader) -> bool:
+    """Whether the Settings page asks for a password (SHR-10)."""
+    return bool(setting(reader, PASSWORD))
+
+
+def check_password(reader: Reader, password: str) -> bool:
+    """Whether this is the password of the Settings page."""
+    known = setting(reader, PASSWORD)
+    if not known:
+        return True
+    return hmac.compare_digest(known["hash"], _digest(password, bytes.fromhex(known["salt"])))
+
+
+def set_password(writer: Writer, password: str) -> Record:
+    """Set the password of the Settings page, or remove it with an empty one.
+
+    It guards against changes by mistake. Whoever can write to the data folder
+    can get around it (RK-14).
+    """
+    if password and len(password) < 8:
+        raise RuleError("Use at least 8 characters.")
+    salt = os.urandom(16)
+    value = {"salt": salt.hex(), "hash": _digest(password, salt)} if password else None
+    return set_setting(writer, PASSWORD, value, "set" if password else "removed")
