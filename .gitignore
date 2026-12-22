@@ -32,3 +32,14 @@ Thumbs.db
 *.nd2
 *.lif
 /data/
+
+# Photos stay at the facility; tests generate their own
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.heic
+/demo-photos/
+/labels.pdf
+answers.csv

@@ -1,6 +1,6 @@
 # IBIF QA Hub: Source Review
 
-**Date:** 2026-12-22
+**Date:** 2026-12-22 (updated the same day: PowerWidget, `rrdb`, and facility answers added)
 **Purpose:** list the inputs of the [plan](PLAN.md), show where each of their
 demands went, and record what was found that the design must handle.
 
@@ -14,6 +14,11 @@ demands went, and record what was found that the design must handle.
 | IBIF AVT QA 6-month workbook (Excel) | draft v0.3 | SHA-256 `30f4c8a123ac73e52c01d75e4cf3ff8bb711d5ed771efd0fd6150f5cf8889c9a` |
 | [PSFWidget](https://github.com/CU-IBIF/PSFWidget) | `main`, pre-release | commit `9c0f285` |
 | [MicrotubuleWidget](https://github.com/CU-IBIF/MicrotubuleWidget) | `main`, not released | commit `b32bbf0` |
+| [PowerWidget](https://github.com/CU-IBIF/PowerWidget) | `main`, milestone M0 | commit `e87b2ce` |
+| [Reservation Reporting Database](https://github.com/CU-IBIF/ReservationReportingDatabase) (`rrdb`) | `main`, 0.1.0 | commit `4aa51dc` |
+| Facility answers | 2026-12-22 | [Plan §8.1](PLAN.md#81-answered-2026-12-22) |
+
+An updated workbook is expected on 2026-12-23; this review covers the copy above.
 
 The Word and Excel files are not stored in this repository; the hashes
 identify the exact copies reviewed.
@@ -48,7 +53,11 @@ every requirement named here exists.
 | SRC-19 | Workbook: Manufacturer PM | Register with confidence and booking status | SVC-01, SVC-02 |
 | SRC-20 | PSFWidget | Append-only local database per PC; verified backups; command line; Westgard engine; signed reports | ANA-01, ANA-02, ANA-05, ANA-10, CTL-02, NFR-09 |
 | SRC-21 | MicrotubuleWidget | Same record model; paired comparison; needs the matching PSFWidget version | ANA-01, ANA-05, ANA-07, NFR-09 |
-| SRC-22 | Both widgets' QA requirements | GLP-conformant records (OECD GLP No. 17): identity, UTC, hashes, signatures, audit trail | REC-02, REC-03, REC-04, REC-08, NFR-10 |
+| SRC-22 | The widgets' QA requirements | GLP-conformant records (OECD GLP No. 17): identity, UTC, hashes, signatures, audit trail | REC-02, REC-03, REC-04, REC-08, NFR-10 |
+| SRC-23 | PowerWidget | Laser power per session with an audited database (planned); wants a common QA overview | ANA-12, AST-02, DEV-07 |
+| SRC-24 | `rrdb` shared use (SU-1 to SU-22) | Local program, shared folder, edit and maintenance locks, takeover, local copies, snapshots | SHR-01, SHR-02, SHR-03, SHR-04, SHR-05, SHR-07, SHR-08, SHR-09, REC-08 |
+| SRC-25 | Facility answers, 2026-12-22 | No server; a manager approves, no user system; MIT | SHR-01, SHR-06, REC-03, REC-11, REC-12, NFR-12 |
+| SRC-26 | Facility answers, 2026-12-22, second set | Folders set at runtime; personal logins; director as stand-in; photos by e-mail at full resolution with metadata as PNG or TIFF, flexible names, and identification; printed labels allowed; training only offline, no real photos given to development | SHR-10, REC-11, REC-12, COL-10, COL-11, COL-12, COL-13, COL-14, COL-15, NFR-02 |
 
 ---
 
@@ -64,12 +73,15 @@ protocol and the widgets' code.
 | F-03 | The Schedule status column has **two overlapping lists**: rows 2–311 have both "Planned, Done, Deferred, Not applicable, Blocked" and "Planned, In progress, Done, Deferred, Cancelled, Blocked"; rows 312–324 have only the second; rows 325–338 have none. | The hub uses the union of both; the workbook should get one list. |
 | F-04 | One task often covers several tests. Monthly tasks of tier C include the sensitivity check, objective images of tier A/B are inside FAST, PSF, or MONTH tasks, and eight tasks are recorded in "All relevant logs". | A task holds a list of tests, each with its expected record (SCH-03); cadence cannot be read from the Code column alone. |
 | F-05 | **BPAE metrics differ between workbook and MicrotubuleWidget.** SNR: workbook (mean signal − mean background) / background SD; widget fitted peak amplitude / residual SD of the fit. SBR: workbook mean signal / mean background; widget peak / background. Width ratio: workbook SR / non-SR (below 1 is better); widget confocal / SR (above 1 is better). SNR and SBR ratios of a pair are not among the widget's pair metrics. | Values must not share a chart or column without a named definition (ANA-07, ANA-08). Needs a facility decision (plan question 10). |
-| F-06 | Both widgets number their studies from **VAL-01**, with different content: VAL-03 is repeatability in both, but VAL-05 is the parallel run in PSFWidget and perturbation in MicrotubuleWidget. The workbook means PSFWidget's. | IDs are qualified by tool (STU-01); the hub's own studies are HV-xx. |
+| F-06 | PSFWidget, MicrotubuleWidget, and PowerWidget all number their studies from **VAL-01**, with different content: VAL-05 is the parallel run in PSFWidget and perturbation in MicrotubuleWidget. The workbook means PSFWidget's. | IDs are qualified by tool (STU-01); the hub's own studies are HV-xx. |
 | F-07 | Asset IDs differ: workbook "980", "SD", "AXR"; widget example profiles "lsm980", "csu-livesr", "axr-nsparc". | Explicit mapping (AST-02). |
 | F-08 | Widget databases are local to each acquisition PC, and must not be placed on network shares. | The hub reads the verified backups (plan D-02). |
 | F-09 | The widgets read ND2, LIF, CZI, and TIFF. The ImageXpress, Olympus TIRF, and older widefield systems may write other formats or TIFFs without optical metadata. | These need a TIFF export and a profile with all optics; plan question 8. |
 | F-10 | The Mai Tai laser and the facility (FAC) have tasks but are not in the Instruments sheet; codes REVIEW and VALID are not in the QA matrix. | The register accepts non-microscope assets and these task types (AST-01). |
 | F-11 | The schedule leaves 338 minutes of reserve in 26 weeks. VAL-03 has 40 planned minutes (Q14-13 and Q15-11) for 10 repeat acquisitions plus 3 operators on 5 days. | The hub's own validation cannot rely on the routine budget (plan §6.1). The VAL-03 workload should be reviewed regardless of the hub. |
 | F-12 | The Baselines sheet computes ±2 SD only; ±3 SD and Westgard limits have no columns. | Limits are computed by the PSFWidget engine (CTL-02). |
-| F-13 | In the attached copy every task is "Planned" and all record sheets are empty, although 30 tasks were due before 22 December 2026. | It may be a blank master; a live copy may exist (plan question 1). |
+| F-13 | In the attached copy every task is "Planned" and all record sheets are empty, although 30 tasks were due before 22 December 2026. | **Answered:** an updated copy follows on 23 December. Findings F-01 to F-04 are checked again on it. |
 | F-14 | Neither widget has a release, and MicrotubuleWidget is pinned to PSFWidget commit `9c0f285e`. | The hub installs the matching pair at exact commits (NFR-09). |
+| F-15 | PowerWidget already reads the LSM 980's PM400 files of 7 December 2026 and has a draft measurement method. In that set the **561 nm laser was not measured**. | Power has a source tool, so the hub will not build its own analysis (ANA-12). Task Q01-07 asked for all lines and may need a repeat or a stated reason. |
+| F-16 | The `rrdb` repository has no licence file. | **Answered:** the facility permits reuse of its shared-use modules here under MIT. Adding a licence file there would make this visible. |
+| F-17 | `rrdb` takes the user from the operating system and says that this is "a record, not a login check". Its lock allows one editor at a time. | Same basis for the hub, with its limits stated (plan D-10, RK-14); drafts are added so that operators do not wait for each other (D-11). |
