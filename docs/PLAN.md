@@ -1,6 +1,6 @@
 # IBIF QA Hub: Project Plan
 
-**Status:** Draft v0.6, for facility review (v0.6: M1 in progress, how a change is saved in §4.1; v0.5: one label per objective; v0.4: photos as PNG or TIFF, training only offline, photo inbox started; v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
+**Status:** Draft v0.7, for facility review (v0.7: less to record, image files named and filed, objectives read from photos instead of labels; v0.6: M1 in progress, how a change is saved in §4.1; v0.5: one label per objective; v0.4: photos as PNG or TIFF, training only offline, photo inbox started; v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
 **Date:** 2026-12-22
 **Working name:** IBIF QA Hub ("the hub"); Python package `ibifqa`
 **Companion documents:** [V&V Plan](VV_PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Trace matrices](TRACE_MATRICES.md) (generated) · [traceability.csv](traceability.csv) (generated)
@@ -124,9 +124,9 @@ corrections add a revision and the original stays readable.
 |---|---|---|---|---|
 | SCH-01 | The system shall import the 337 tasks of the workbook schedule, keeping task IDs unchanged. | M | M1 | UN-01, UN-12 |
 | SCH-02 | The system shall show tasks due today, this week, and overdue, filtered by asset, test, and operator, each with its procedure, planned minutes, and expected records. | M | M1 | UN-01 |
-| SCH-03 | The system shall let one task cover several tests (e.g. a monthly check that includes the sensitivity check) and shall list the record each test still needs. | M | M1 | UN-01, UN-02 |
-| SCH-04 | A task shall be marked Done only when each expected record is present or has a stated reason for its absence. | M | M1 | UN-02, UN-10 |
-| SCH-05 | The system shall let a task be rescheduled, deferred, or cancelled with a reason, keeping its ID and original due date. | M | M1 | UN-01, UN-10 |
+| SCH-03 | The system shall show what a task already has (image files, photos, readings), and whether it still needs any, without asking for a record per test. | M | M1 | UN-01, UN-02 |
+| SCH-04 | Tasks shall be finished from one list with an outcome (Done, Problem, Deferred, Not applicable) and an optional note. Done shall need an image file, a photo, a reading, or a note where the forms file asks for evidence; Problem and Not applicable shall always need a note. | M | M1 | UN-02, UN-10 |
+| SCH-05 | The system shall let a task be rescheduled or cancelled with a reason, or deferred, keeping its ID and original due date. | M | M1 | UN-01, UN-10 |
 | SCH-06 | The system shall show planned, actual, and reserve minutes per week against the cap (240 by default), and warn before a change takes a week over it. | M | M1 | UN-01 |
 | SCH-07 | The system shall generate a schedule for a new period from tier and cadence rules, for review and approval before use. | M | M3 | UN-01 |
 | SCH-08 | The system shall report cadence coverage per asset and test: last done, next due, and gaps longer than the required interval. | S | M3 | UN-01, UN-14 |
@@ -136,21 +136,23 @@ corrections add a revision and the original stays readable.
 
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
-| COL-01 | The system shall provide a guided form per test type (sensitivity, PSF, BPAE pair, power, grid, objective, gas and desiccant, live-cell and cooling, CO₂, maintenance, service), with only the fields that test needs. | M | M1 | UN-02 |
-| COL-02 | Forms shall prefill asset, objective, reference lot, meter, and geometry from the task and the last approved setup, and show them for confirmation. | M | M1 | UN-02 |
+| COL-01 | The system shall provide a form only for tasks with readings (monthly power and grid, live-cell and cooling, CO₂, laser before and after service), with only the fields that task needs. | M | M1 | UN-02 |
+| COL-02 | Forms shall take asset and task from the schedule and fill in the laser lines used last time; objective, reference lot, and meter shall be filled in from the last approved setup once setups can be approved. | M | M1 | UN-02 |
 | COL-03 | Forms shall check units, plausible ranges, and required fields on entry, and accept an out-of-range value only with a comment. | M | M1 | UN-02, UN-05 |
-| COL-04 | The system shall accept photos from files, a camera on the computer, and a shared photo inbox folder (photos e-mailed from a phone and saved there), store them with SHA-256, and show the reference photo beside the new one. | M | M1 | UN-02, UN-09 |
-| COL-05 | The system shall register raw microscope files **in place** on shared storage by path, size, and SHA-256, without uploading them through the browser. | M | M2 | UN-09, UN-02 |
-| COL-06 | The system shall record actual minutes per task with an optional start/stop timer. | M | M1 | UN-01, UN-14 |
+| COL-04 | The system shall accept photos from files and a shared photo inbox folder (photos e-mailed from a phone and saved there), store them with SHA-256, and show the reference photo beside the new one. | M | M1 | UN-02, UN-09 |
+| COL-05 | The system shall record microscope files on shared storage by path, size, SHA-256, and the name they had before, without uploading or copying them. | M | M1 | UN-09, UN-02 |
+| COL-06 | The system shall accept actual minutes per task as an optional entry. | M | M1 | UN-01, UN-14 |
 | COL-07 | A repeat measurement shall link to the original with a reason; the original shall stay visible. | M | M1 | UN-10, UN-06 |
 | COL-08 | The CO₂ form shall record setpoint, readback, independent reference value, reference ID and calibration due, temperature, and compute the as-found error in percentage points. | M | M1 | UN-02, UN-08 |
 | COL-09 | A started form shall be kept as a draft on that computer through a page reload, a lost network drive, or a closed program. | M | M1 | UN-02, UN-17 |
 | COL-10 | Photos shall be accepted under **any file name**, including repeated names such as `image0.jpg`, in PNG, TIFF, and JPEG; the received file shall be stored unchanged and shown by task, asset, and item, with its received name kept. | M | M1 | UN-02, UN-09 |
-| COL-11 | For each photo in the inbox the system shall **suggest** the asset, item, and task, with the reason, from a printed code in the picture, words in the file name, and the time taken against due tasks. | M | M1 | UN-02 |
+| COL-11 | For each photo in the inbox the system shall **suggest** the asset, item, and task, with the reason, from the text on an objective's barrel, words in the file name, and the time taken. A photo of a top face shall be matched to the barrel photo taken just after it. | M | M1 | UN-02 |
 | COL-12 | A photo shall be filed only after a person confirms or corrects the suggestion; several photos can be confirmed on one page. Photos without a confident suggestion shall be listed as unidentified, never guessed. | M | M1 | UN-02, UN-09 |
-| COL-13 | The system shall suggest the item by visual comparison with the reference photos and earlier confirmed photos when no code is found. Comparison **and any training** shall run offline on the facility's computers, with photos and anything learned from them kept in the shared data folder and never sent elsewhere. | S | M4 | UN-02 |
+| COL-13 | Text in photos shall be read by a ready-made model that comes with the program. Reading, and any later comparison or training, shall run offline on the facility's computers, and photos shall never be sent elsewhere. | M | M1 | UN-02 |
 | COL-14 | The system shall warn when a photo is a duplicate of one already filed, has no time taken, or appears reduced in size, and shall leave any location stored in a photo out of pages, reports, and exports. | S | M1 | UN-02, UN-09 |
-| COL-15 | The system shall print labels with a code for each asset and inspection item. | M | M1 | UN-02, UN-08 |
+| COL-15 | The objectives of each microscope shall be listed from a photo of the barrel and one of the top face: the system reads magnification, NA, and immersion, a person checks them, and both photos become the reference. | M | M1 | UN-02, UN-08 |
+| COL-16 | Image files shall be named `Task-Test-Asset-YYYYMMDD-NN-note`. From a name that starts with the task ID, the system shall propose the full name, taking test and asset from the schedule, and shall point out dates that are missing, impossible, or have day and month swapped. | M | M1 | UN-02, UN-09 |
+| COL-17 | Image files shall be renamed and moved to one folder per visit only after a person has seen the new names. The content shall not change, no file shall be overwritten, and either all chosen files are filed or none. | M | M1 | UN-09, UN-11 |
 
 ### 3.4 Analysis and widget integration (ANA)
 
@@ -264,7 +266,7 @@ Numbers marked † are proposals to be approved at M0.
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
 | NFR-01 | **Entry time:** a trained operator shall record a routine inspection in 2 minutes or less† (median), with the photo already in the inbox. | M | M4 | UN-02 |
-| NFR-02 | **Photo identification:** on photos that arrived by e-mail and show a printed code, the first suggestion shall be right for at least 95%†; a suggestion shown as confident shall be wrong for at most 1%†. | S | M4 | UN-02 |
+| NFR-02 | **Photo identification:** on photos of listed objectives whose barrel text is legible, the first suggestion shall be right for at least 95%†; a suggestion shown as confident shall be wrong for at most 1%†. | S | M4 | UN-02 |
 | NFR-03 | **Response:** with 5 years of data on the network drive, pages shall load in 3 seconds or less† and a save shall finish in 5 seconds or less† (95th percentile), with 5 sessions open†. | S | M4 | UN-02, UN-17 |
 | NFR-04 | **No lost records:** no combination of simultaneous use, lost connection, or closed program shall lose or alter a record that was shown as saved. | M | M1 | UN-17, UN-11 |
 | NFR-05 | **Isolation:** analysis and import jobs shall run in a separate process on the user's computer, so that a page reload or a failed job does not affect the hub or acquisition PCs. | M | M2 | UN-16 |
@@ -325,28 +327,43 @@ live widget databases.
 saves the attachment to the inbox folder, under any name. The hub then looks,
 in this order, for:
 
-1. **A printed code** (QR) in the picture. A label at each gauge, desiccant
-   column, and objective makes this exact, offline, and independent of names.
+1. **The text on an objective's barrel**, such as `63x/1.40 Oil`. The same
+   objective can be on two microscopes, so the person chooses the microscope,
+   or its name is in the file name.
 2. **Words in the file name**, such as `980`, `sp8 desiccant`, or a task ID,
    from an editable list of synonyms.
-3. **The time taken**, compared with due tasks. Photos are sent at full
-   resolution with their metadata, so this is normally available. Several
-   tasks can be due at once, so it only supports a suggestion.
-4. **Visual similarity** to reference and earlier photos (M4). Its quality
-   depends on enough confirmed photos, which M1 to M3 collect. Two similar
-   gauges may look the same, so it never overrides a code.
+3. **The time taken**, compared with due tasks. Several tasks can be due at
+   once, so it only supports a suggestion.
 
-A person confirms every suggestion (COL-12). The label is the recommended
-route; the rest is there for photos taken without one.
+A top face carries no text. It is therefore photographed **first**, and the
+barrel straight after it; the hub pairs the two by time. If one is missing
+from a series, nothing in that series is paired. A person confirms every
+suggestion (COL-12) and sees the earlier photo of the same side beside it.
+
+**No labels and no training.** The list of objectives is made from the first
+pair of photos of each one, on the Objectives page. The reader is a ready-made
+model (RapidOCR, Apache-2.0) that comes inside its package and runs on the
+user's computer. Gauges and desiccant carry no such text: their photos are
+found by file name, or chosen by hand. Comparing pictures by appearance
+could be added later if that proves too slow.
 
 **Real photos stay at the facility.** Development uses generated photos only.
 `ibifqa photos check` compares the suggestions with the facility's own answers
 on a facility computer and prints only counts, which are enough to improve the
-rules. Training for step 4 is a local command as well.
+rules.
 
-**Labels need no training.** The code itself names the asset and item, so it
-works from the first photo. As a side benefit, each confirmed photo becomes a
-correctly named example for the visual comparison in step 4.
+**How an image file gets in.** The operator saves the image in the image
+folder with a name that starts with the task ID, e.g. `Q01-08 SR.czi`. The
+Image files page proposes the rest and, once confirmed, moves the file:
+
+```
+980/Q01-08-PAIR-980-20261207/Q01-08-PAIR-980-20261207-01-SR.czi
+```
+
+This is the pattern the facility already uses, in one order and with one date
+format. The same step can mark the task as done, so an imaging task needs no
+other entry. The hash is taken before the move. If the program stops between
+the move and the record, the page finds the file and offers to record it.
 
 ### 4.2 Components
 
@@ -357,7 +374,7 @@ correctly named example for the visual comparison in step 4.
 | `ibifqa.shared` | Data folder, sessions, edit and maintenance locks, local copies, publishing, snapshots, restore (from `rrdb`, D-09) |
 | `ibifqa.services` | Schedule, collection, baselines, deviations, service, signatures; every permission check |
 | `ibifqa.adapters` | PSFWidget, MicrotubuleWidget, later PowerWidget (backup reader, command-line runner), workbook import and export |
-| `ibifqa.photos` | Inbox, code reading, name and time matching, visual comparison, labels |
+| `ibifqa.photos` | Inbox, reading barrel text, name and time matching |
 | `ibifqa.worker` | Local job process for imports and analyses |
 | `ibifqa.reports` | HTML, PDF, and XLSX output, built on PSFWidget's report blocks |
 | `ibifqa.app` | Streamlit pages only: input, display, and calls to services |
@@ -366,9 +383,11 @@ correctly named example for the visual comparison in step 4.
 
 | Page | Main users | Content |
 |---|---|---|
-| **Today** | Operator | Due and overdue tasks, week budget, start a task |
-| **Record** | Operator | Guided form for the task, photo, reference photo, timer |
-| **Photo inbox** | Operator | New photos with suggestions, confirm or correct, unidentified photos, print labels |
+| **Today** | Operator | Due and overdue tasks finished in one table, tasks that look done but are open, week budget, what was done this week |
+| **Image files** | Operator | New files with proposed names; file them and finish their tasks |
+| **Forms** | Operator | Readings of the few tasks that have some |
+| **Photo inbox** | Operator | New photos with suggestions, confirm or correct, unidentified photos |
+| **Objectives** | Operator, manager | List per microscope with reference photos; add one from its photos |
 | **Results inbox** | Operator, reviewer | New widget sessions, proposed task match, late PCs |
 | **Trends** | Manager | Levey-Jennings charts, baselines, events |
 | **Weekly review** | Reviewer | Queue, missing evidence, sign the review |
@@ -416,7 +435,7 @@ append-only tables; PowerWidget made the same choice.
 | WP0 | Foundation | Package layout, CI (lint, types, tests, trace check), licence, synthetic programme data, page mock-ups with the facility | M0–M1 |
 | WP1 | Store and shared use | Schema, append-only triggers, revisions, audit; locks, local copies, publishing, snapshots, migrations | M1 |
 | WP2 | Workbook adapter | Import with dry run and reconciliation, export, later comparison | M1, M4 |
-| WP3 | Schedule, forms, and photos | Today, Record, registers, budget, photo inbox, labels; visual comparison later | M1, M4 |
+| WP3 | Schedule, forms, and photos | Today, forms, image files, registers, budget, photo inbox | M1, M4 |
 | WP4 | Widget adapters and jobs | Backup readers, ID mapping, task matching, analysis jobs, inbox | M2 |
 | WP5 | Control and decisions | Charts, baselines, limits, review queue, deviations, holds, signatures | M3 |
 | WP6 | Service and studies | Visits, before and after comparison, qualification status, schedule generator | M3 |
@@ -434,10 +453,10 @@ windows already in the schedule, and are proposals until M0 is signed.
 | Milestone | Target | Content | Exit evidence |
 |---|---|---|---|
 | **M0 Plan baseline** | 8 Jan 2027 (week 5) | Needs, requirements, V&V plan, remaining "before M1" questions in §8, page mock-ups reviewed | Plan approved by the facility manager; trace check passes |
-| **M1 Records core** | 22 Jan 2027 (week 7) | Shared folder and locking, workbook import and export, Today, Record, photo inbox with labels, registers, deviation and service registers, audit, snapshots | Live workbook reconciled (HV-01 part 1); lock race test passed from two computers on the real share; restore into a new folder works; one real week entered as a trial |
+| **M1 Records core** | 22 Jan 2027 (week 7) | Shared folder and locking, workbook import and export, Today, forms, image files, photo inbox, objectives, registers, deviation and service registers, audit, snapshots | Live workbook reconciled (HV-01 part 1); restore into a new folder works; one real week entered as a trial |
 | **M2 Widget integration** | 5 Feb 2027 (week 9) | Results inbox, both widget adapters, analysis jobs, search | Real backup from at least one acquisition PC imported; hub values equal widget values; a corrupt backup is refused |
 | **M3 Control and decisions** | 5 Mar 2027 (week 13) | Charts, baselines, limits, weekly review, deviations, release, service visits, status board, schedule generator | Fault scenarios run from warning to signed release; February Zeiss visit entered as a worked example, if it took place |
-| **M4 Ready for parallel run** | 26 Mar 2027 (week 16) | Reports, workbook comparison, visual photo comparison, Windows package, self-test, manuals | IQ/OQ record signed; HV-11 (shared use), HV-12 (photos), and HV-07 (restore) passed; HV protocols approved; no open Critical or Major anomaly |
+| **M4 Ready for parallel run** | 26 Mar 2027 (week 16) | Reports, workbook comparison, Windows package, self-test, manuals | IQ/OQ record signed; HV-11 (shared use, including the lock race test from two computers on the real drive), HV-12 (photos), and HV-07 (restore) passed; HV protocols approved; no open Critical or Major anomaly |
 | **M5 Parallel run** | 29 Mar to 23 Apr 2027 (weeks 17–20) | Hub and workbook side by side for 4 weeks, next to the PSFWidget parallel run already planned for these weeks | HV-03 report: every difference explained |
 | **M6 Validated v1.0** | 21 May 2027 (week 24) | Remaining studies, V&V summary, release, cut-over | V&V summary signed; hub becomes the record; workbook frozen read-only |
 | **M7 Next cycle** | 4 Jun 2027 (week 26) | Schedule from 7 June 2027 generated, approved, and loaded | Approved schedule in the hub (HV-10) |
@@ -473,14 +492,15 @@ Consequences for this plan:
 | D-02 | **Read widget backups from shared storage**, not live databases. | The widgets require local databases; backups are already checksum-verified. Results are at most one backup interval old; a shorter interval is a widget setting. | Proposed |
 | D-03 | **Local program, shared data folder, one editor at a time**, as in `rrdb`. | Facility decision, 2026-12-22: no server. Same model as an existing facility tool, with its locking already tested. | **Decided** (details proposed) |
 | D-04 | **Rules live outside Streamlit**, and long jobs in a separate process. | Streamlit reruns a page on each interaction, so logic in pages is hard to test and long work is fragile. | Proposed |
-| D-05 | **Raw images are registered in place.** | Stacks are too large for browser upload, and moving originals weakens traceability. | Proposed |
+| D-05 | **Image files are renamed and moved once, by the hub, on the same drive.** | Stacks are too large for browser upload. One folder per visit keeps them findable, and the hash and old name prove what happened. | **Decided** (2026-12-22) |
 | D-06 | **Workbook compatibility is a requirement until cut-over.** | Gives a fallback, makes the parallel run affordable, and avoids lock-in. | Proposed |
 | D-07 | **People decide.** The hub proposes status; holds, limits, baselines, qualification, and release need a named person. | Operating protocol §4, §6, and §9. | Proposed |
 | D-08 | **Analysis jobs call the widgets' command lines** in a pinned environment. | Same code path as unattended runs; a crash stays outside the hub. | Proposed |
 | D-09 | **Reuse `rrdb`'s shared-use modules and their tests** (locks, safe saving, snapshots, restore, upgrade), copied at a recorded commit; make a common package later if both keep changing. | Tested code for the riskiest part. Copying leaves `rrdb` untouched. The database handling must be adapted, because `rrdb` rebuilds its database from source files while the hub's database is the record itself. | **Decided** (facility permission 2026-12-22) |
 | D-10 | **Identity from personal Windows logins:** account and computer are always recorded and linked to a person in the people list; approvers also confirm with a passphrase. Approvers are the manager and, when the manager is away or made the record, the director. | Facility decisions, 2026-12-22: no user system yet, but everyone has their own login. This guards against mistakes, not against someone who edits files in the folder (RK-14). | **Decided** (details proposed) |
 | D-11 | **Forms can be filled in while someone else edits**; the lock is taken only for the save (SHR-06). | `rrdb` has one person editing for a stretch. Here two operators may be at two microscopes. | Proposed: an addition to the `rrdb` model |
-| D-12 | **Photos are identified by suggestion, confirmed by a person**, with printed codes first and visual comparison second, all on the user's computer. | File names from phones carry no meaning, and staff should not have to rename files. A wrong silent match would damage the record more than an unfiled photo. | **Decided** for labels (2026-12-22); visual comparison proposed |
+| D-12 | **Photos are identified by suggestion, confirmed by a person**, from the text on the objective, all on the user's computer. | File names from phones carry no meaning, and staff should not have to rename files. A wrong silent match would damage the record more than an unfiled photo. | **Decided** (2026-12-22); replaces printed labels |
+| D-13 | **Most tasks have no form.** An outcome and an optional note are enough; image files are the evidence. | The first two weeks in the workbook show it: tasks were closed with a status, a date, and a short note, and the record sheets stayed empty. | **Decided** (2026-12-22) |
 
 ---
 
@@ -498,8 +518,10 @@ Consequences for this plan:
 | Own or shared Windows logins? | Each person has their own | D-10, REC-02, REC-03, REC-11 |
 | Who approves when the manager is away? | The director | D-10, DEV-04, REC-12 |
 | How do phone photos arrive? | By e-mail, then saved; names must be flexible, and automatic identification may be key | COL-04, COL-10 to COL-15, NFR-02, D-12 |
-| May printed labels be placed at gauges, desiccant columns, objective positions, and instruments? | Yes | COL-11, COL-15, D-12 |
-| One label per microscope or per objective? | Per objective | AST-03, COL-15 |
+| May printed labels be used to identify photos? | No (earlier: yes). Use the writing on the objective, from a pair of photos of top face and barrel | COL-11, COL-13, COL-15, D-12 |
+| Is there an updated workbook? | Yes, 2026-12-22; only the schedule changed | Import repeated; §3 of the source review |
+| How much should be recorded? | Less: forms only for complex tasks, and order in the image files | SCH-03 to SCH-05, COL-01, COL-05, COL-16, COL-17, D-13 |
+| Test on the real network drive | Later, when more is finished | HV-11, before the parallel run |
 | How are photos sent? | At full resolution, with metadata | COL-11 can use the time taken; COL-14 stays as a check |
 | Which photo formats? | PNG or TIFF exports, not HEIC | COL-10 |
 | Where may training on photos happen? | Offline at the facility; no real photos are uploaded to development | COL-13, D-12 |
@@ -515,9 +537,11 @@ Question numbers are kept when others are answered.
     the facility and send only the printed counts. It shows whether exported
     PNG and TIFF files keep the time taken.
 
-15. **Objective list:** for each microscope, every objective with magnification,
-    immersion, and NA, and any identical pairs. Neither the protocol nor the
-    workbook lists them. Needed before labels are printed.
+15. **Objective photos:** for each objective, one photo of the top face and one
+    of the barrel with its writing. Add them on the Objectives page at the
+    facility; this makes the list.
+16. **Forms:** are the readings in `forms.yaml` the right ones, and what is the
+    unit of the Mai Tai's green power (30.1 on 2026-12-21)?
 
 **Before M2**
 
@@ -550,7 +574,7 @@ and I are likelihood and impact (H, M, L).
 | ID | Risk | L | I | Controls |
 |---|---|---|---|---|
 | RK-01 | A wrong or unqualified result is taken as a pass, and a faulty instrument stays in use | M | H | ANA-03, CTL-06, CTL-07, STU-02, NFR-06 |
-| RK-02 | Results or photos are filed under the wrong instrument, objective, or task | M | H | AST-02, ANA-04, COL-02, COL-11, COL-12, REC-05 |
+| RK-02 | Results or photos are filed under the wrong instrument, objective, or task | M | H | AST-02, ANA-04, COL-02, COL-11, COL-12, COL-16, REC-05 |
 | RK-03 | Unlike results are trended together (lot, preset, metric definition), hiding or faking drift | M | H | ANA-06, ANA-07, ANA-08, CTL-01 |
 | RK-04 | Drift is hidden by re-baselining or by discarding failed results | L | H | CTL-05, COL-07, REC-01, SVC-05 |
 | RK-05 | Records are lost or corrupted, for example by a dropped network drive | M | H | SHR-05, REC-07, REC-08, REC-09, REC-10, NFR-04, NFR-07 |
@@ -563,6 +587,8 @@ and I are likelihood and impact (H, M, L).
 | RK-12 | An expired calibration or reference makes measurements worthless | M | M | AST-04, AST-05 |
 | RK-13 | Two people change records at once, and one change is lost or overwrites the other | M | H | SHR-02, SHR-03, SHR-04, SHR-05, SHR-08, NFR-04 |
 | RK-14 | Without a user system, a record is made in someone else's open Windows session, or someone with folder access changes files directly | L | M | REC-01, REC-02, REC-03, REC-04, REC-09 |
+| RK-15 | An image file is lost, overwritten, or cut off while it is renamed and moved | L | H | COL-05, COL-17 |
+| RK-16 | With less to record, a check is marked as done that was not done, or its problem is not noticed | M | M | SCH-03, SCH-04, COL-16 |
 
 RK-14 is reduced, not removed: personal Windows logins identify who was signed
 in to the computer, but the folder's own permissions are the real protection. If records must meet the full identity
@@ -574,7 +600,7 @@ Project risks:
 | Risk | Response |
 |---|---|
 | No widget has been released or validated; MicrotubuleWidget pins PSFWidget to one commit; PowerWidget has no database yet | The hub pins exact commits, moves to releases when they exist, and labels unqualified results (CTL-07); manual power entry until PowerWidget is ready (ANA-12) |
-| Exporting to PNG or TIFF drops the time taken, or a photo arrives reduced | COL-14 warns; a label still identifies the photo; checked at the facility in M1 (question 14) |
+| Exporting to PNG or TIFF drops the time taken, or a photo arrives reduced | COL-14 warns; the barrel text still identifies the photo, but a top face cannot be paired; checked at the facility in M1 (question 14) |
 | The network drive does not lock or rename files reliably | The self-test and the two-computer race test run on the real drive in M1, before records depend on it |
 | Facility time is taken by service visits and widget validation | Milestones have no penalty for slipping; the workbook remains valid until M6 |
 | Scope grows towards a general laboratory system | §1.2; changes go through the requirements table |

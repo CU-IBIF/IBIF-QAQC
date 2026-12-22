@@ -104,6 +104,9 @@ def _value(column: Column, value: Any, notes: Counter[str]) -> Any:
         value = value.strip()
     if value is None or value == "":
         return None
+    if column.type != "text" and str(value).upper() in {"NA", "N/A", "-"}:
+        notes[f"{column.header}: {value!r} read as empty"] += 1
+        return None
     if column.type in {"date", "loose"}:
         found = _date(value)
         if found is None and column.type == "date":

@@ -1,10 +1,10 @@
-"""Labels, inbox, and suggestions, on generated photos (COL-04, COL-10 to COL-15)."""
+"""Inbox, barrel text, and suggestions, on generated photos (COL-04, COL-10 to COL-15)."""
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -13,15 +13,16 @@ from PIL import Image
 
 from ibifqa.cli import main
 from ibifqa.photos import inbox
-from ibifqa.photos.catalogue import Catalogue, CatalogueError, load_catalogue, parse_catalogue
-from ibifqa.photos.identify import DueTask, name_words, points_from_name, suggest
-from ibifqa.photos.inbox import Photo, PhotoError, Unreadable, read_codes, read_photo, scan
-from ibifqa.photos.labels import label_pages, parse_payload, payload
+from ibifqa.photos.catalogue import Catalogue, CatalogueError, parse_catalogue
+from ibifqa.photos.engraving import Barrel, part_numbers, read_barrel, read_text
+from ibifqa.photos.identify import DueTask, name_words, pair_tops, points_from_name, suggest
+from ibifqa.photos.inbox import Photo, PhotoError, Unreadable, read_photo, scan, with_text
 from ibifqa.photos.synthetic import Shot, render, save
 
 SMALL = (2016, 1512)
 ONE = "assets: {A: {name: x}}\npoints: {A-1: {asset: A, name: y}}\n"
 LENS = "SP8-63X-OIL-1.40"
+WRITING = ("Demo Plan Apo", "63x/1.40 Oil", "inf/0.17", "11506350")
 DAY = datetime(2027, 1, 5, 9, 30)
 TASKS = (
     DueTask("Q05-01", date(2027, 1, 5), frozenset({"FAC-N2", "FAC-CO2"})),
@@ -29,9 +30,8 @@ TASKS = (
 )
 
 
-def photo(name: str = "image0.jpg", *labels: str, taken: datetime | None = DAY) -> Photo:
-    codes = tuple(payload(label) for label in labels)
-    return Photo(Path(name), "0" * 64, "JPEG", 4032, 3024, taken, False, codes, ())
+def photo(name: str = "image0.jpg", *texts: str, taken: datetime | None = DAY) -> Photo:
+    return Photo(Path(name), "0" * 64, "JPEG", 4032, 3024, taken, False, (), texts)
 
 
 # ------------------------------------------------------------------ catalogue
@@ -62,7 +62,7 @@ def test_wrong_catalogue_is_refused(text: str, message: str) -> None:
         parse_catalogue(text)
 
 
-@pytest.mark.req("AST-03", "COL-15")
+@pytest.mark.req("AST-03")
 def test_objectives_replace_the_stand_in(catalogue: Catalogue) -> None:
     lenses = [p for p in catalogue.points.values() if p.asset in {"SP8", "710"}]
     assert [(p.id, p.magnification, p.stand_in) for p in lenses] == [
@@ -73,54 +73,61 @@ def test_objectives_replace_the_stand_in(catalogue: Catalogue) -> None:
     ]
 
 
-# --------------------------------------------------------------------- labels
-
-
-def test_shipped_list_loads_and_prints(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    shipped = load_catalogue()
-    assert main(["photos", "labels", "--out", str(tmp_path / "all.pdf")]) == 0
-    waiting = [p for p in shipped.points.values() if p.stand_in]
-    assert ("no objective labels yet" in capsys.readouterr().out) == bool(waiting)
-    for point in waiting[:1]:
-        assert main(["photos", "labels", point.id, "--out", str(tmp_path / "x.pdf")]) == 2
-
-
-@pytest.mark.req("COL-15")
-def test_every_printed_label_reads_back(catalogue: Catalogue) -> None:
-    points = list(catalogue.points)
-    read = {code for page in label_pages(catalogue, points) for code in read_codes(page)}
-    assert read == {payload(p) for p in points}
-
-
-@pytest.mark.req("COL-15")
-def test_other_codes_are_not_ours() -> None:
-    assert parse_payload("https://example.org") is None
-    assert parse_payload(payload("FAC-N2")) == "FAC-N2"
+# --------------------------------------------------------------- text on barrels
 
 
 @pytest.mark.req("COL-11", "COL-15")
 @pytest.mark.parametrize(
+    ("lines", "barrel"),
+    [
+        (["Plan-Apochromat", "63x/1.40 Oil DIC", "∞/0.17"], Barrel("63x", 1.4, "oil")),
+        (["63/1.40 OIL CS2", "00/0.17"], Barrel("63x", 1.4, "oil")),  # "x" and "∞" misread
+        (["100x/1,45 Oil"], Barrel("100x", 1.45, "oil")),
+        (["60x WI", "NA 1.27"], Barrel("60x", 1.27, "water")),
+        (["40x/1.2 W Korr"], Barrel("40x", 1.2, "water")),
+        (["25x/0.8 Imm Korr"], Barrel("25x", 0.8, "multi")),
+        (["10x/0.30", "WD 5.2"], Barrel("10x", 0.3, None)),  # no word for air
+        (["2.5x/0.075"], Barrel("2.5x", 0.075, None)),
+        (["160/0.17"], None),
+        (["63x/1.40 Oil", "10x/0.3"], None),  # two objectives
+        (["10x/1.99"], None),
+        (["N2 1200 psi"], None),
+    ],
+)
+def test_what_a_barrel_says(lines: list[str], barrel: Barrel | None) -> None:
+    assert read_barrel(lines) == barrel
+
+
+@pytest.mark.req("COL-11", "COL-13", "COL-15")
+@pytest.mark.parametrize(
     "shot",
     [
         Shot(),
-        Shot(tilt_deg=45),
+        Shot(turn_deg=25, tilt_deg=8),
+        Shot(tilt_deg=90),
         Shot(tilt_deg=180),
-        Shot(perspective=0.35, tilt_deg=15),
-        Shot(label_fraction=0.15),
         Shot(blur=6),
-        Shot(brightness=0.3, noise=12),
+        Shot(brightness=0.4, noise=12),
     ],
-    ids=["plain", "tilted", "upside-down", "oblique", "small", "blurred", "dark"],
+    ids=["plain", "turned", "sideways", "upside-down", "blurred", "dark"],
 )
-def test_label_is_read_in_a_photo(catalogue: Catalogue, shot: Shot) -> None:
-    picture = render(catalogue, "FAC-N2", labels=["FAC-N2"], shot=shot, seed=3)
-    assert read_codes(picture) == (payload("FAC-N2"),)
+def test_barrel_is_read_offline(
+    catalogue: Catalogue, shot: Shot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object) -> None:
+        raise AssertionError("the network was used")
+
+    monkeypatch.setattr("socket.socket.connect", refuse)
+    texts = read_text(render(catalogue, LENS, engraving=WRITING, shot=shot, size=SMALL, seed=3))
+    assert read_barrel(texts) == Barrel("63x", 1.4, "oil")
+    assert part_numbers(texts) == {"11506350"}
 
 
 @pytest.mark.req("COL-12")
-def test_unreadable_label_gives_no_code(catalogue: Catalogue) -> None:
-    shot = Shot(label_fraction=0.04, blur=12)
-    assert read_codes(render(catalogue, "FAC-N2", labels=["FAC-N2"], shot=shot)) == ()
+def test_unreadable_barrel_and_top_face(catalogue: Catalogue) -> None:
+    blurred = render(catalogue, LENS, engraving=WRITING, shot=Shot(blur=60), size=SMALL)
+    assert read_barrel(read_text(blurred)) is None
+    assert read_barrel(read_text(render(catalogue, LENS, size=SMALL))) is None
 
 
 # ---------------------------------------------------------------------- inbox
@@ -130,11 +137,11 @@ def test_unreadable_label_gives_no_code(catalogue: Catalogue) -> None:
 @pytest.mark.parametrize("suffix", [".jpg", ".png", ".tif"])
 def test_formats_keep_time_and_bytes(catalogue: Catalogue, tmp_path: Path, suffix: str) -> None:
     path = tmp_path / f"wéird  name (3){suffix}"
-    save(render(catalogue, LENS, labels=[LENS], size=SMALL), path, taken=DAY)
+    save(render(catalogue, LENS, engraving=WRITING, size=SMALL), path, taken=DAY)
     before = path.read_bytes()
-    found = read_photo(path)
+    found = with_text(read_photo(path))
     assert (found.taken, found.name) == (DAY, path.name)
-    assert suggest(found, catalogue).point == LENS
+    assert suggest(found, catalogue, asset="SP8").point == LENS
     assert found.sha256 == hashlib.sha256(before).hexdigest()
     assert path.read_bytes() == before
     assert found.warnings == ()
@@ -144,19 +151,18 @@ def test_formats_keep_time_and_bytes(catalogue: Catalogue, tmp_path: Path, suffi
 @pytest.mark.parametrize("compression", ["tiff_lzw", "tiff_deflate", "jpeg"])
 def test_compressed_tiff_is_read(catalogue: Catalogue, tmp_path: Path, compression: str) -> None:
     path = tmp_path / "a.tiff"
-    picture = render(catalogue, "FAC-N2", labels=["FAC-N2"], size=SMALL)
-    picture.save(path, compression=compression)
-    assert read_photo(path).codes == (payload("FAC-N2"),)
+    render(catalogue, "FAC-N2", size=SMALL).save(path, compression=compression)
+    assert (read_photo(path).format, read_photo(path).width) == ("TIFF", 2016)
 
 
 @pytest.mark.req("COL-10")
 def test_sideways_photo_and_wrong_extension(catalogue: Catalogue, tmp_path: Path) -> None:
     path = tmp_path / "a.jpg"
-    save(render(catalogue, "FAC-N2", labels=["FAC-N2"], size=SMALL), path, sideways=True)
+    save(render(catalogue, LENS, engraving=WRITING, size=SMALL), path, sideways=True)
     path = path.rename(tmp_path / "a.png")
     found = read_photo(path)
     assert (found.format, found.width, found.height) == ("JPEG", *SMALL)
-    assert found.codes == (payload("FAC-N2"),)
+    assert read_barrel(with_text(found).texts) == Barrel("63x", 1.4, "oil")
 
 
 @pytest.mark.req("COL-14")
@@ -180,7 +186,7 @@ def test_warnings_and_hidden_location(catalogue: Catalogue, tmp_path: Path) -> N
 def test_bad_files_are_reported_and_do_not_stop_the_scan(
     catalogue: Catalogue, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    good = render(catalogue, "FAC-N2", labels=["FAC-N2"], size=(1200, 900))
+    good = render(catalogue, "FAC-N2", size=(1200, 900))
     save(good, tmp_path / "z.png")
     (tmp_path / "cut.png").write_bytes((tmp_path / "z.png").read_bytes()[:20000])
     (tmp_path / "empty.jpg").touch()
@@ -202,6 +208,8 @@ def test_bad_files_are_reported_and_do_not_stop_the_scan(
         read_photo(tmp_path / "z.png")
     with pytest.raises(PhotoError, match="cannot be read"):
         read_photo(tmp_path / "gone.png")
+    with pytest.raises(PhotoError, match="cannot be read"):
+        with_text(photo("gone.png"))
 
 
 # ---------------------------------------------------------------- suggestions
@@ -268,74 +276,124 @@ def test_name_with_only_the_instrument_offers_its_items(catalogue: Catalogue) ->
 
 
 @pytest.mark.req("COL-11", "COL-12")
-def test_contradictions_are_never_confident(catalogue: Catalogue) -> None:
-    conflict = suggest(photo("axr objective.jpg", LENS), catalogue)
-    assert conflict.point is None
-    assert conflict.possible == (LENS, "AXR-60X-OIL-1.42")
-    zoom = suggest(photo("sp8 40x objective.jpg", LENS), catalogue)
-    assert zoom.point is None
-    assert zoom.possible[0] == LENS
-    agrees = suggest(photo("sp8 63x objective.jpg", LENS), catalogue)
-    assert agrees.point == LENS
-    two = suggest(photo("image0.jpg", "FAC-N2", "FAC-CO2"), catalogue)
-    assert (two.point, two.possible) == (None, ("FAC-CO2", "FAC-N2"))
-    stale = suggest(photo("axr objective.jpg", "OLD-POINT"), catalogue)
-    assert stale.point is None
-    assert "OLD-POINT" in stale.reasons[0]
-    mixed = suggest(photo("image0.jpg", "FAC-N2", "OLD-POINT"), catalogue)
-    assert (mixed.point, mixed.possible) == (None, ("FAC-N2",))
+def test_barrel_needs_its_microscope(catalogue: Catalogue) -> None:
+    barrel = photo("image0.jpg", "63x/1.40 Oil")
+    assert suggest(barrel, catalogue, asset="SP8").point == LENS
+    assert suggest(photo("sp8.jpg", "63x/1.40 Oil"), catalogue).point == LENS
+    alone = suggest(barrel, catalogue)  # the 980 has two like it
+    assert (alone.point, set(alone.possible)) == (
+        None,
+        {LENS, "980-63X-OIL-1.40", "980-63X-OIL-1.40-2"},
+    )
+    # Only one listed objective fits, but the 710's are not listed yet.
+    unsure = suggest(photo("image0.jpg", "10x/0.40"), catalogue)
+    assert (unsure.point, unsure.possible) == (None, ("SP8-10X-AIR-0.40",))
+    points = {k: p for k, p in catalogue.points.items() if not p.stand_in}
+    complete = replace(catalogue, points=points)
+    assert suggest(photo("image0.jpg", "10x/0.40"), complete).point == "SP8-10X-AIR-0.40"
+
+
+@pytest.mark.req("COL-11", "COL-12")
+def test_equal_objectives_are_told_apart_by_number(catalogue: Catalogue) -> None:
+    first, second = "980-63X-OIL-1.40", "980-63X-OIL-1.40-2"
+    numbered = dict(catalogue.points)
+    numbered[first] = replace(numbered[first], parts=frozenset({"111111"}))
+    numbered[second] = replace(numbered[second], parts=frozenset({"222222"}))
+    known = replace(catalogue, points=numbered)
+    assert suggest(photo("a", "63x/1.40 Oil", "222222"), known, asset="980").point == second
+    found = suggest(photo("a", "63x/1.40 Oil"), known, asset="980")
+    assert (found.point, found.possible) == (None, (first, second))
+
+
+@pytest.mark.req("COL-11", "COL-12")
+@pytest.mark.parametrize(
+    ("name", "text", "asset", "reason"),
+    [
+        ("axr objective.jpg", "63x/1.40 Oil", "SP8", "another instrument"),
+        ("sp8 10x.jpg", "63x/1.40 Oil", None, "another magnification"),
+        ("sp8.jpg", "40x/1.30 Oil", None, "no such objective is listed for SP8"),
+        ("sp8.jpg", "63x/1.40 Water", None, "no such objective"),
+        ("SP8-63X-WATER-1.20.jpg", "63x/1.40 Oil", None, "something else"),
+    ],
+)
+def test_contradictions_are_never_confident(
+    catalogue: Catalogue, name: str, text: str, asset: str | None, reason: str
+) -> None:
+    found = suggest(photo(name, text), catalogue, asset=asset)
+    assert found.point is None
+    assert reason in " ".join(found.reasons)
+
+
+def series(*kinds: str, gap: int = 20) -> list[Photo]:
+    """Return photos in order; ``t`` is a top face and ``b`` a barrel."""
+    return [
+        replace(
+            photo(f"image{i}.jpg", *(["63x/1.40 Oil"] if kind == "b" else [])),
+            sha256=str(i),
+            taken=DAY + timedelta(seconds=gap * i),
+        )
+        for i, kind in enumerate(kinds)
+    ]
+
+
+@pytest.mark.req("COL-11", "COL-12")
+def test_top_faces_go_with_the_barrel_after_them() -> None:
+    def pairs(photos: list[Photo]) -> dict[str, str]:
+        return {top: barrel.sha256 for top, barrel in pair_tops(photos).items()}
+
+    assert pairs(series(*"tbtb")[::-1]) == {"0": "1", "2": "3"}
+    for wrong in ("btbt", "tbb", "ttb", "t", "b", "tbt"):
+        assert pairs(series(*wrong)) == {}, wrong
+    assert pairs(series(*"tb", gap=600)) == {}
+    assert pairs([replace(p, taken=None) for p in series(*"tb")]) == {}
+    # A gap ends a series, so one incomplete pair does not spoil the next.
+    late = [replace(p, sha256=f"x{p.sha256}") for p in series(*"tb")]
+    late = [replace(p, taken=DAY + timedelta(hours=i + 1)) for i, p in enumerate(late[:1])]
+    assert pairs([*series(*"tb"), *late]) == {"0": "1"}
 
 
 @pytest.mark.req("COL-11", "COL-12")
 def test_time_picks_the_task_but_never_identifies(catalogue: Catalogue) -> None:
-    n2 = photo("image0.jpg", "FAC-N2")
+    n2 = photo("n2.jpg")
     assert suggest(n2, catalogue, TASKS).task == "Q05-01"
     assert suggest(replace(n2, taken=datetime(2027, 1, 7)), catalogue, TASKS).task == "Q05-02"
     assert suggest(replace(n2, taken=datetime(2027, 1, 12)), catalogue, TASKS).task is None
     assert suggest(replace(n2, taken=None), catalogue, TASKS).task is None
-    named = photo("q05-02 n2.jpg", "FAC-N2")
-    assert suggest(named, catalogue, TASKS).task == "Q05-02"
+    assert suggest(photo("q05-02 n2.jpg"), catalogue, TASKS).task == "Q05-02"
     twin = (*TASKS, DueTask("X-1", date(2027, 1, 5), frozenset({"FAC-N2"})))
     assert suggest(n2, catalogue, twin).task is None
-    unlabelled = suggest(photo("image0.jpg"), catalogue, TASKS)
-    assert (unlabelled.identified, unlabelled.possible) == (False, ("FAC-CO2", "FAC-N2"))
+    unnamed = suggest(photo("image0.jpg"), catalogue, TASKS)
+    assert (unnamed.identified, unnamed.possible) == (False, ("FAC-CO2", "FAC-N2"))
 
 
 # --------------------------------------------------------------- command line
 
 
 def test_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    lens = next(p for p in load_catalogue().points.values() if p.stand_in or p.magnification).id
-    demo, tasks, sheet = tmp_path / "demo", tmp_path / "tasks.csv", tmp_path / "labels.pdf"
+    demo, tasks, answers = tmp_path / "demo", tmp_path / "tasks.csv", tmp_path / "answers.csv"
     assert main(["photos", "demo", str(demo)]) == 0
     assert main(["photos", "demo", str(demo)]) == 2  # not empty
     before = {p.name: p.read_bytes() for p in demo.iterdir()}
-    tasks.write_text("task,due,points\nQ05-01,2027-01-05,FAC-N2 FAC-DESICCANT\n", "utf-8")
+    tasks.write_text("task,due,points\nQ05-01,2027-01-05,FAC-N2 FAC-CO2\n", "utf-8")
     capsys.readouterr()
     assert main(["photos", "scan", str(demo), "--tasks", str(tasks)]) == 0
     out = capsys.readouterr().out
-    assert "Facility: N2 gauge  [Q05-01]" in out
-    assert "7 files, 3 with a suggestion" in out
+    assert "Facility: CO2 supply gauge  [Q05-01]" in out
+    assert "the barrel reads 63x/1.40 oil" in out
+    assert "5 files, 1 with a suggestion" in out
     assert {p.name: p.read_bytes() for p in demo.iterdir()} == before
 
-    answers = tmp_path / "answers.csv"
-    answers.write_text(f"file,point\nimage0.jpg,FAC-N2\n{lens}.png,FAC-N2\ngone.jpg,\n")
+    answers.write_text("file,point\nimage1.jpg,\nco2.png,FAC-N2\ngone.jpg,\n")
     assert main(["photos", "check", str(demo), str(answers)]) == 0
     out = capsys.readouterr().out
     assert [line.split() for line in out.splitlines()[1:3]] == [
-        ["label", "1", "1", "0", "0"],
-        ["no", "label", "1", "0", "1", "0"],
+        ["barrel", "1", "0", "0", "1"],
+        ["other", "1", "0", "1", "0"],
     ]
-    assert "unreadable: 1; without an answer: 4; answers without a photo: 1" in out
-    assert "image0" not in out
-    assert lens not in out
+    assert "unreadable: 1; without an answer: 2; answers without a photo: 1" in out
+    assert "co2" not in out
     assert main(["photos", "check", str(demo), str(answers), "--details"]) == 0
-    assert f"{lens}.png: answer FAC-N2, suggested {lens}" in capsys.readouterr().out
-
-    assert main(["photos", "labels", "FAC-N2", "--out", str(sheet)]) == 0
-    assert sheet.read_bytes().startswith(b"%PDF")
-    assert main(["photos", "labels", "--out", str(sheet)]) == 2  # never overwrites
-    assert main(["photos", "labels", "NOPE-1", "--out", str(tmp_path / "x.pdf")]) == 2
+    assert "co2.png: answer FAC-N2, suggested FAC-CO2" in capsys.readouterr().out
     assert main(["photos", "scan", str(tmp_path / "none")]) == 2
 
 

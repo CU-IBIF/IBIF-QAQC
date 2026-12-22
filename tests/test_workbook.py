@@ -230,3 +230,15 @@ def test_layout_formulas_do_not_hide_input() -> None:
         assert all(not sheet.column(key).formula for key in sheet.keys)
         assert len({c.header for c in sheet.columns}) == len(sheet.columns)
     assert workbook.convert(SHEETS[3].columns[6], "12.0") == 12
+
+
+@pytest.mark.req("REP-01")
+def test_not_applicable_dates_are_empty(folder: DataFolder, load: Callable[[Rows], Plan]) -> None:
+    rows = base()
+    rows["Schedule"][0] |= {"Status": "Deferred", "Completed date": "NA"}
+    plan = load(rows)
+    assert counts(plan, "Schedule") == {"new": 2}
+    with folder.read() as reader:
+        task = reader.get("task", "Q05-01")
+    assert task is not None
+    assert task.data["completed"] is None

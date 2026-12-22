@@ -84,21 +84,23 @@ later than the requirement's own.
 | AST-07 | U | 30- and 31-day boundary; status stays "check due" until the check is recorded |
 | SCH-01 | I, V | SYN-WB import; 337 tasks with unchanged IDs; HV-01 |
 | SCH-02 | U, I, V | Due and overdue lists around midnight, week ends, and time zone; HV-06 |
-| SCH-03, SCH-04 | U, I | Multi-test tasks; Done refused while a record is missing without a reason |
-| SCH-05 | U, I | Reschedule keeps ID and original date; reason required |
+| SCH-03, SCH-04 | U, I | Done refused without evidence or note where evidence is asked for; Problem and Not applicable refused without a note; several tasks saved together or not at all |
+| SCH-05 | U, I | Reschedule keeps ID and original date; reason required to move or cancel |
 | SCH-06 | U | Weekly sums equal the workbook's for all 26 weeks (total 5,902 minutes); warning at 241 |
 | SCH-07 | U, V | Generated 26 weeks satisfy every cadence rule and the cap; HV-10 |
 | SCH-08 | U | Coverage on series with known gaps |
 | SCH-09 | U | Moving a visit proposes the linked checks; nothing moves without confirmation |
-| COL-01, COL-02, COL-08 | I, S, V | Each form submits a complete record; prefill and CO₂ error against hand calculation; HV-06 |
+| COL-01, COL-02, COL-08 | I, S, V | Each form submits its readings and finishes the task; laser lines of last time; CO₂ error against hand calculation; HV-06 |
 | COL-03 | U, I | Wrong unit, out of range, and empty fields |
-| COL-04 | I, S | Photo from file, camera, and inbox; stored hash equals source; reference shown |
+| COL-04 | I, S | Photo from file and inbox; stored hash equals source; reference shown |
 | COL-10, COL-14 | U, I | Repeated and unusual names, three formats, stored bytes unchanged; duplicate, missing time, reduced photo; location absent from pages and exports |
-| COL-11, COL-12 | U, I, V | Generated photos with code tilted, small, blurred, or absent, or two codes; conflicting name and code; nothing filed without confirmation; HV-12 |
-| COL-13 | I, V | Known photo set; unknown object stays unidentified; no network access during comparison or training; HV-12 |
-| COL-15 | I, S | Printed label read back from a photo |
-| COL-05 | I | Registration of a large file without copying; moved and changed file detected |
-| COL-06 | U, I | Timer and manual entry; weekly sums |
+| COL-11, COL-12 | U, I, V | Generated barrels turned, tilted, blurred, or dark; same objective on two microscopes; conflicting name and text; incomplete series of top and barrel; nothing filed without confirmation; HV-12 |
+| COL-13 | I, V | Reading with the network blocked; no network code in the package; HV-12 |
+| COL-15 | I, S | Objective listed from generated photos; second identical one; removed one; wrong values refused |
+| COL-05 | I | Size, hash, and old name recorded; content unchanged after filing |
+| COL-16 | U, I | The facility's own file names of December 2026; missing, impossible, and swapped dates; unknown task |
+| COL-17 | I, V | Name already taken, file still being written, file in use, failure half-way, interruption before the record; HV-01 |
+| COL-06 | U, I | Entry with and without minutes; weekly sums |
 | COL-07 | I | Repeat links to the original; original remains in the lists |
 | COL-09 | I, S | Reload, disconnected drive, and closed program in the middle of a form |
 | ANA-01, ANA-02 | I, V | SYN-DB import, repeat import, wrong checksum, source file unchanged after reading; HV-02 |
@@ -176,7 +178,7 @@ Done by facility staff on the packaged hub. Each needs a protocol approved
 | HV-09 | Report fitness | Manager and one outside reader review a weekly, monthly, history, and service report | Understood without the tool; status, limits, and unqualified methods clear; signed | UN-14, UN-15 | M6 |
 | HV-10 | Next cycle | Generate the schedule from 7 June 2027 and review it against the QA matrix | Every cadence met or the exception explained; every week within the cap | UN-01, UN-08 | M7 |
 | HV-11 | Shared use | Two people on two computers and the real network drive run scenarios adapted from `rrdb`'s SUAT-1 to SUAT-7 and SUAT-12: view while the other edits, submit during an edit, idle release, takeover after a crash, drive unplugged during a save, upgrade while open, lock race | Every scenario ends as specified; exactly one winner per race round; every record shown as saved is present, and none twice | UN-17 | M4 |
-| HV-12 | Photo identification | At least 100 photos from routine work (REF-PH), about half with a code in view, go through the inbox; suggestions compared with the staff's list, separately for code, name and time, and visual comparison | With a code: first suggestion right for at least 95%. Any suggestion shown as confident: wrong for at most 1%. Visual comparison is switched on only if it meets the second limit. No photo filed without confirmation | UN-02, UN-09 | M4 |
+| HV-12 | Photo identification | At least 100 photos from routine work (REF-PH), about half of objectives, go through the inbox; suggestions compared with the staff's list, separately for barrel text and for name and time | Legible barrel of a listed objective: first suggestion right for at least 95%. Any suggestion shown as confident: wrong for at most 1%. No photo filed without confirmation | UN-02, UN-09 | M4 |
 
 ---
 

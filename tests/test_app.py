@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
 from collections.abc import Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -17,7 +19,8 @@ from streamlit.testing.v1 import AppTest
 from ibifqa.app import context, launch
 from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.photos.synthetic import render, save
-from ibifqa.services import people
+from ibifqa.services import collect, people
+from ibifqa.services.schedule import RuleError
 from ibifqa.shared import home as homes
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
@@ -69,6 +72,8 @@ def folder(tmp_path: Path) -> DataFolder:
             "activity": "N2/CO2 gauges",
             "plan_min": 10,
             "destination": "Inspections",
+            "evidence": None,
+            "actual_min": None,
             "status": "Planned",
         }
         writer.put("task", "Q05-01", data, base=0)
@@ -171,7 +176,7 @@ def test_server_answers_only_this_computer(tmp_path: Path) -> None:
 
 
 PAGE = """
-from ibifqa.app import context, pages
+from ibifqa.app import context, filing, lenses, pages
 from ibifqa.services import people
 from ibifqa.shared import home
 folder = home.open_home(home.local_root())
@@ -179,7 +184,7 @@ session = context.app_session(str(folder.home))
 with folder.read() as reader:
     context.show_flash()
     ctx = context.Context(folder, session, reader, people.me(reader), None)
-    pages.{page}(ctx)
+    {page}(ctx)
 """
 
 
@@ -189,39 +194,75 @@ def show(page: str) -> AppTest:
     return app
 
 
-@pytest.mark.req("SCH-04", "COL-09", "COL-02")
-def test_record_page_keeps_a_draft_and_finishes(folder: DataFolder) -> None:
-    rows = [{"item": "FAC-N2", "reading": "120", "unit": "psi", "status": "Pass"}]
-    folder.save_draft("Q05-01.inspection", {"rows": rows, "at": "earlier"})
-    app = show("record")
-    assert "Continued from the draft" in " ".join(c.value for c in app.caption)
-    app.number_input(key="minutes.Q05-01").set_value(7).run()
-    press(app, "Mark as done")
-    assert "Still missing: Inspections" in app.error[0].value
-    press(app, "Save records")
-    assert "were saved" in app.success[0].value
-    assert folder.drafts() == {}
-    press(app, "Mark as done")
+def add_task(folder: DataFolder, key: str, code: str, asset: str = "980") -> None:
+    session = Session(folder.home)
+    data = {
+        "id": key,
+        "due": date.today().isoformat(),
+        "asset": asset,
+        "code": code,
+        "activity": "x",
+        "plan_min": 10,
+        "status": "Planned",
+        "evidence": None,
+        "actual_min": None,
+    }
+    folder.change(session, ANN, "task", lambda w: w.put("task", key, data, base=0))
+    session.stop()
+
+
+@pytest.mark.req("SCH-04")
+def test_outcomes_are_saved_from_one_table(folder: DataFolder) -> None:
+    from ibifqa.app.pages import _apply_outcomes
+
+    add_task(folder, "Q05-06", "PSF")
     with folder.read() as reader:
-        (record,) = reader.all("inspection")
-        task = reader.get("task", "Q05-01")
-    assert (record.data["reading"], record.data["inspector"]) == ("120", "Ann")
+        tasks = reader.all("task")
+        assert {t.id for t in tasks} == {"Q05-01", "Q05-06"}
+    session = Session(folder.home)
+    forms = collect.load_forms()
+    rows: list[dict[str, Any]] = [
+        {"task": "Q05-01", "outcome": "Done", "minutes": None, "note": None},
+        {"task": "Q05-06", "outcome": "Problem", "minutes": 5.0, "note": "dim"},
+    ]
+    today = date.today()
+    folder.change(session, ANN, "x", lambda w: _apply_outcomes(w, tasks, rows, today, forms))
+    session.stop()
+    app = run()
+    assert "dim" in " ".join(w.value for w in app.warning)
+    assert any("Done this week: 2, with a problem: 1" in e.label for e in app.expander)
+
+
+@pytest.mark.req("SCH-04", "COL-01", "COL-09")
+def test_form_keeps_a_draft_and_finishes(folder: DataFolder) -> None:
+    add_task(folder, "Q05-07", "CO2")
+    rows = [
+        {"metric": "CO2 readback", "value": 5.2, "unit": "%"},
+        {"metric": "CO2 independent reference", "value": 4.9, "unit": "%"},
+    ]
+    folder.save_draft("Q05-07.measurement", {"rows": rows, "at": "earlier"})
+    app = show("pages.forms")
+    assert "Continued from the draft" in " ".join(c.value for c in app.caption)
+    assert app.metric[0].value == "+0.30 percentage points"
+    press(app, "Save")
+    assert "was saved" in app.success[0].value
+    assert folder.drafts() == {}
+    with folder.read() as reader:
+        assert len(reader.all("measurement")) == 3
+        task = reader.get("task", "Q05-07")
     assert task is not None
-    assert (task.data["status"], task.data["actual_min"]) == ("Done", 7)
+    assert task.data["status"] == "Done"
 
 
 @pytest.mark.req("COL-11", "COL-12")
 def test_inbox_files_only_what_is_confirmed(folder: DataFolder) -> None:
     catalogue = load_catalogue()
     now = datetime.combine(date.today(), datetime.min.time())
-    for name, point, labels in (
-        ("image0.png", "FAC-N2", ["FAC-N2"]),
-        ("image1.png", "FAC-CO2", []),
-    ):
-        picture = render(catalogue, point, labels=labels, size=(1200, 900), seed=len(labels))
-        save(picture, folder.home / "inbox" / name, taken=now)
+    for minutes, name, point in ((0, "n2.png", "FAC-N2"), (1, "image1.png", "FAC-CO2")):
+        picture = render(catalogue, point, size=(1200, 900), seed=minutes)
+        save(picture, folder.home / "inbox" / name, taken=now + timedelta(minutes=minutes))
     (folder.home / "inbox" / "note.txt").write_text("x")
-    app = show("photos")
+    app = show("pages.photos")
     text = " ".join(m.value for m in app.markdown)
     assert "Suggested: **Facility: N2 gauge**" in text
     assert "Unidentified" in text
@@ -234,17 +275,68 @@ def test_inbox_files_only_what_is_confirmed(folder: DataFolder) -> None:
     with folder.read() as reader:
         (photo,) = reader.all("photo")
     assert (photo.data["point"], photo.data["task"]) == ("FAC-N2", "Q05-01")
-    assert (folder.home / "inbox" / "image0.png").exists()
+    assert (folder.home / "inbox" / "n2.png").exists()
     assert "already filed" in " ".join(c.value for c in app.caption)
+
+
+@pytest.mark.req("COL-05", "COL-16", "COL-17", "SCH-04")
+def test_images_are_filed_and_their_task_is_done(folder: DataFolder, tmp_path: Path) -> None:
+    add_task(folder, "Q05-06", "PSF")
+    images = tmp_path / "images"
+    images.mkdir()
+    assert "Choose the image folder" in show("filing.show").info[0].value
+    session = Session(folder.home)
+    setting = str(images)
+    folder.change(
+        session, ANN, "x", lambda w: people.set_setting(w, "image_folder", setting, "test")
+    )
+    session.stop()
+    path = images / "Q05-06 SR.czi"
+    path.write_text("pixels")
+    noon = datetime(2026, 12, 7, 12).timestamp()
+    os.utime(path, (noon, noon))
+    app = show("filing.show")
+    target = "Q05-06-PSF-980-20261207-01-SR.czi"
+    assert target in str([d.value.to_dict() for d in app.dataframe])
+    assert app.multiselect[0].value == ["Q05-06"]
+    press(app, "File 1 item")
+    assert "1 file(s) were filed and 1 task(s) marked as done" in app.success[0].value
+    assert (images / "980" / "Q05-06-PSF-980-20261207" / target).read_text() == "pixels"
+    assert not path.exists()
+    with folder.read() as reader:
+        task = reader.get("task", "Q05-06")
+        assert task is not None
+        assert (task.data["status"], task.data["completed"]) == ("Done", "2026-12-07")
+
+    # A save that fails puts the file back.
+    path.write_text("more")
+    os.utime(path, (noon, noon))
+    app = show("filing.show")
+    with pytest.MonkeyPatch.context() as patch:
+
+        def fail(*_: object) -> None:
+            raise RuleError("not today")
+
+        patch.setattr("ibifqa.services.imagefiles.register", fail)
+        press(app, "File 1 item")
+    assert "not today" in app.error[0].value
+    assert path.read_text() == "more"
+
+
+@pytest.mark.req("COL-15")
+def test_objectives_page(folder: DataFolder) -> None:
+    assert "None listed yet" in show("lenses.show").info[0].value
 
 
 @pytest.mark.req("REC-04")
 def test_data_and_settings_pages(folder: DataFolder, tmp_path: Path) -> None:
-    app = show("data")
+    app = show("pages.data")
     press(app, "Make workbook")
-    app = show("settings")
+    app = show("pages.settings")
     (tmp_path / "backup").mkdir()
-    app.text_input[1].input(str(tmp_path / "backup")).run()
+    next(t for t in app.text_input if t.label.startswith("Snapshot")).input(
+        str(tmp_path / "backup")
+    ).run()
     press(app, "Save folder")
     assert "same drive" in app.warning[0].value
     press(app, "Take a snapshot now")

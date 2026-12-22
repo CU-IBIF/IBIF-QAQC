@@ -1,33 +1,55 @@
 # What each kind of task asks for: DRAFT, to be confirmed by the facility.
 #
-# inspections: rows offered on the Inspections table. "objectives" stands for
-#   the objectives of the task's instrument; other entries are inspection
-#   points (inspection_points.yaml), or plain words where no photo is needed.
-#   Points of other instruments are left out.
-# measurements: rows offered on the Measurements table, as metric: unit.
+# Most tasks need no form. They are finished on the Today page with an outcome
+# and, if there is something to say, a note.
+#
+# evidence: true   an image file, a photo, a reading, or a note must exist
+#                  before the task can be marked as done.
+# photos:          what the photo inbox expects for this task. "objectives"
+#                  stands for the instrument's objectives; other entries are
+#                  inspection points (inspection_points.yaml).
+# readings:        the form: name: unit. Any of them may stay empty.
+# lines:           readings with one row per laser line; the lines used last
+#                  time are filled in.
+# checks:          things looked at, with a short answer.
+# columns:         further columns the readings need.
+#
+# "PRE MAITAI" is used for PRE tasks of the MAITAI; "PRE" for all others.
 #
 # plausible: values outside these are typing or unit errors and need a comment.
 #   They are NOT acceptance limits; those need approval (plan question 11).
 
 forms:
-  ENV: {inspections: [FAC-N2, FAC-CO2, FAC-DESICCANT, FAC-SUPPLIES]}
-  FAST: {inspections: [objectives, BPAE qualitative image, System status]}
-  PSF: {inspections: [objectives]}
-  OBJ: {inspections: [objectives, Support status]}
+  ENV: {photos: [FAC-N2, FAC-CO2, FAC-DESICCANT, FAC-SUPPLIES]}
+  OBJ: {photos: [objectives]}
+  REVIEW: {}
+  VALID: {evidence: true}
+  FAST: {evidence: true, photos: [objectives]}
+  PSF: {evidence: true, photos: [objectives]}
+  PAIR: {evidence: true}
   MONTH:
-    inspections: [objectives, Platform and stage]
-    measurements:
-      Laser power: mW
-      Grid scale error X: "%"
-      Grid scale error Y: "%"
-      Grid distortion: "%"
-      Position repeatability: µm
+    evidence: true
+    photos: [objectives]
+    lines: {Laser power: mW}
+    readings: {Grid scale error X: "%", Grid scale error Y: "%", Position repeatability: µm}
   SUP:
-    inspections: [980-CO2, 980-COOLING, Chiller and compressor]
-    measurements: {Temperature setpoint: °C, Temperature readback: °C, CO2 setpoint: "%", CO2 readback: "%"}
+    evidence: true
+    photos: [980-CO2, 980-COOLING]
+    readings: {Temperature readback: °C, CO2 readback: "%"}
+    checks: [Coolant level, Chiller and compressor]
   CO2:
-    inspections: [980-CO2]
-    measurements: {CO2 setpoint: "%", CO2 readback: "%", CO2 independent reference: "%", Temperature readback: °C}
+    evidence: true
+    photos: [980-CO2]
+    readings: {CO2 setpoint: "%", CO2 readback: "%", CO2 independent reference: "%", Temperature readback: °C}
+    columns: [meter, calibration_due]
+  MFG: {evidence: true}
+  PRE: {evidence: true}
+  POST: {evidence: true}
+  PRE MAITAI: &laser
+    evidence: true
+    readings: {Chiller temperature: °C, Humidity: "%", Green power: as shown}
+    checks: [Chiller level]
+  POST MAITAI: *laser
 
 plausible:
   "%": [-100, 100]

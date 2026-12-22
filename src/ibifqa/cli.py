@@ -6,7 +6,7 @@ import argparse
 import csv
 import sys
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ibifqa import __version__
@@ -14,7 +14,6 @@ from ibifqa.photos.catalogue import Catalogue, CatalogueError, load_catalogue
 from ibifqa.photos.evaluate import evaluate, read_answers
 from ibifqa.photos.identify import DueTask, suggest
 from ibifqa.photos.inbox import Unreadable, scan
-from ibifqa.photos.labels import write_label_sheet
 from ibifqa.shared.locks import SharedError
 
 
@@ -38,20 +37,14 @@ def read_tasks(path: Path, catalogue: Catalogue) -> list[DueTask]:
     return tasks
 
 
-def _labels(args: argparse.Namespace, catalogue: Catalogue) -> int:
-    waiting = [p.asset for p in catalogue.points.values() if p.stand_in]
-    wanted = args.points or [p.id for p in catalogue.points.values() if not p.stand_in]
-    if unknown := [p for p in wanted if p not in catalogue.points]:
-        raise ValueError(f"unknown inspection points: {', '.join(unknown)}")
-    if early := [p for p in wanted if catalogue.points[p].stand_in]:
-        raise ValueError(f"list the objectives before printing: {', '.join(early)}")
-    if args.out.exists():
-        raise ValueError(f"{args.out} exists; choose another name")
-    pages = write_label_sheet(catalogue, wanted, args.out)
-    print(f"wrote {len(wanted)} labels on {pages} page(s) to {args.out}; print at 100%")
-    if waiting and not args.points:
-        print(f"no objective labels yet for {', '.join(waiting)}: list their objectives first")
-    return 0
+def _with_data(catalogue: Catalogue, home: Path) -> Catalogue:
+    """Return the catalogue with the objectives listed in a data folder."""
+    from ibifqa.services.objectives import with_objectives
+    from ibifqa.shared.folder import DataFolder
+    from ibifqa.shared.home import local_root
+
+    with DataFolder(home, local_root()).read() as reader:
+        return with_objectives(catalogue, reader)
 
 
 def _scan(args: argparse.Namespace, catalogue: Catalogue) -> int:
@@ -64,7 +57,7 @@ def _scan(args: argparse.Namespace, catalogue: Catalogue) -> int:
         if isinstance(entry, Unreadable):
             print(f"{entry.path.name}\n  NOT A PHOTO   {entry.reason}")
             continue
-        found = suggest(entry, catalogue, tasks)
+        found = suggest(entry, catalogue, tasks, args.asset)
         if found.point is not None:
             identified += 1
             task = f"  [{found.task}]" if found.task else ""
@@ -95,22 +88,21 @@ def _demo(args: argparse.Namespace, catalogue: Catalogue) -> int:
     if any(args.folder.iterdir()):
         raise ValueError(f"{args.folder} is not empty")
     taken = datetime(2027, 1, 5, 9, 30)
-    tilted = synthetic.Shot(tilt_deg=20, perspective=0.2, blur=2)
-    lenses = [p for p in catalogue.points.values() if p.stand_in or p.magnification]
-    lens = lenses[0]
-    other = next(p for p in lenses if p.asset != lens.asset)
-    for name, shows, labels, shot, options in (
-        ("image0.jpg", "FAC-N2", ["FAC-N2"], tilted, {"taken": taken, "location": True}),
-        ("IMG_0980.jpg", "FAC-DESICCANT", ["FAC-DESICCANT"], None, {"taken": taken}),
-        (f"{lens.id}.png", lens.id, [], None, {"taken": taken}),
-        ("image0 (1).jpg", "FAC-CO2", [], None, {"taken": taken}),
-        ("both gauges.tif", "FAC-N2", ["FAC-N2", "FAC-CO2"], None, {}),
-        (f"{other.id}.jpg", lens.id, [lens.id], None, {"taken": taken, "sideways": True}),
+    lens = next(p for p in catalogue.points.values() if p.stand_in or p.magnification)
+    writing = ["Demo Plan Apo", "63x/1.40 Oil", "inf/0.17"]
+    tilted = synthetic.Shot(tilt_deg=12, turn_deg=15, blur=2)
+    for name, shows, lines, minutes, options in (
+        ("image0.jpg", lens.id, [], 0, {}),
+        ("image1.jpg", lens.id, writing, 1, {"location": True}),
+        ("co2.png", "FAC-CO2", [], 30, {}),
+        ("IMG_0980.jpg", "FAC-DESICCANT", [], 31, {"sideways": True}),
     ):
+        shot = tilted if lines else None
         picture = synthetic.render(
-            catalogue, shows, labels=labels, shot=shot, size=(2016, 1512), seed=len(name)
+            catalogue, shows, engraving=lines, shot=shot, size=(2016, 1512), seed=len(name)
         )
-        synthetic.save(picture, args.folder / name, **options)
+        when = taken + timedelta(minutes=minutes)
+        synthetic.save(picture, args.folder / name, taken=when, **options)
     (args.folder / "notes.jpg").write_text("not a picture", encoding="utf-8")
     print(f"wrote generated photos to {args.folder}")
     return 0
@@ -143,15 +135,13 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("folder", type=Path, help="an existing, empty folder")
     restore.set_defaults(run=_restore, catalogue=None)
     photos = groups.add_parser("photos", help="inspection photos")
+    photos.add_argument("--data", type=Path, help="data folder, for its list of objectives")
     photos.add_argument("--points", type=Path, dest="catalogue", help="inspection-point YAML file")
     commands = photos.add_subparsers(dest="command", required=True)
-    labels = commands.add_parser("labels", help="write a PDF of printed labels")
-    labels.add_argument("points", nargs="*", help="point IDs (default: all)")
-    labels.add_argument("--out", type=Path, default=Path("labels.pdf"))
-    labels.set_defaults(run=_labels)
     scanning = commands.add_parser("scan", help="say what the photos in a folder show")
     scanning.add_argument("folder", type=Path)
     scanning.add_argument("--tasks", type=Path, help="CSV of due tasks: task,due,points")
+    scanning.add_argument("--asset", help="the microscope these photos are of, e.g. SP8")
     scanning.set_defaults(run=_scan)
     checking = commands.add_parser(
         "check", help="compare suggestions with your own answers, on this computer; prints totals"
@@ -170,7 +160,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line; return the exit status."""
     args = build_parser().parse_args(argv)
     try:
-        status: int = args.run(args, load_catalogue(args.catalogue))
+        catalogue = load_catalogue(args.catalogue)
+        if getattr(args, "data", None):
+            catalogue = _with_data(catalogue, args.data)
+        status: int = args.run(args, catalogue)
     except (ValueError, OSError, CatalogueError, SharedError) as exc:
         print(f"ibifqa: {exc}", file=sys.stderr)
         return 2

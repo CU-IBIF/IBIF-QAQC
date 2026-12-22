@@ -1,24 +1,15 @@
 # What inspection photos can show: DRAFT, to be confirmed by the facility.
 #
-# Assets come from the workbook's Instruments sheet. A point is one thing to
-# photograph; its ID is printed on the label and must not change once labels
-# are in use. "words" are looked for in file names (whole words, any case).
+# Assets come from the workbook's Instruments sheet. "words" are looked for in
+# the names of photos and image files (whole words, any case).
 #
-# Each objective gets its own point and label. List them under "objectives" by
-# the objective ID used in PSFWidget and MicrotubuleWidget, then the name to print:
-#
-#   objectives:
-#     SP8:
-#       63x-oil-1.40: HC PL APO 63x/1.40 oil
-#
-# gives the point SP8-63X-OIL-1.40. Add "-2" to the ID of a second, identical
-# one. An instrument without a list has one stand-in, e.g. SP8-OBJ, which
-# cannot be printed as a label.
+# Objectives are not listed here: add them on the Objectives page, from a photo
+# of the top face and one of the barrel.
 
 assets:
   FAC: {name: Facility, words: []}
   "980": {name: Zeiss LSM 980 Airyscan, words: ["980", lsm980, airyscan]}
-  SD: {name: Nikon Ti-2 CSU-X1 spinning disk, words: [sd, ti2, csu, spinning]}
+  SD: {name: Nikon Ti-2 CSU-X1 spinning disk, words: [sd, spd, ti2, csu, spinning]}
   AXR: {name: Nikon AX R / NSPARC, words: [axr, nsparc]}
   SP8: {name: Leica SP8, words: [sp8, leica]}
   "710": {name: Zeiss LSM 710, words: ["710", lsm710]}
@@ -35,6 +26,3 @@ points:
   FAC-SUPPLIES: {asset: FAC, name: Supplies, words: [supplies, supply]}
   980-CO2: {asset: "980", name: Incubation CO2 readback, words: [co2, incubation, incubator]}
   980-COOLING: {asset: "980", name: Cooling loop and chiller, words: [cooling, chiller, coolant]}
-
-# None listed yet: waiting for the facility's list.
-objectives: {}

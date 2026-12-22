@@ -14,6 +14,9 @@ DEFAULT_CAP = 240
 RECORD_SHEETS = ("PSF index", "Intensity", "BPAE pairs", "Measurements", "Inspections")
 """Sheets whose rows name the task they belong to."""
 
+OUTCOMES = ("Done", "Problem", "Deferred", "Not applicable")
+"""How a task can be closed or put off on the Today page."""
+
 CLOSED = frozenset({"Done", "Not applicable", "Cancelled"})
 CHANGES = ("In progress", "Deferred", "Blocked", "Not applicable", "Cancelled", "Planned")
 
@@ -32,18 +35,6 @@ def is_open(task: Record) -> bool:
     return task.data["status"] not in CLOSED
 
 
-def expected(task: Record) -> tuple[str, ...]:
-    """Return the sheets on which a task's records are expected.
-
-    "All relevant logs" (quarterly checks) means all but the paired images.
-    """
-    text = str(task.data.get("destination") or "")
-    if text == "All relevant logs":
-        return tuple(s for s in RECORD_SHEETS if s != "BPAE pairs")
-    named = {part.strip() for part in text.split("/")}
-    return tuple(s for s in RECORD_SHEETS if s in named)
-
-
 def records_of(reader: Reader, task_id: str) -> dict[str, list[Record]]:
     """Return a task's records by sheet."""
     return {
@@ -52,11 +43,27 @@ def records_of(reader: Reader, task_id: str) -> dict[str, list[Record]]:
     }
 
 
-def still_needed(reader: Reader, task: Record) -> tuple[str, ...]:
-    """Return the sheets that still have no record and no reason for that."""
-    found = records_of(reader, task.id)
-    absent = task.data.get("absent") or {}
-    return tuple(s for s in expected(task) if not found[s] and not absent.get(s))
+def loose_ends(reader: Reader) -> list[tuple[Record, str]]:
+    """Return open tasks that look finished, each with the reason."""
+    filed: dict[str, int] = defaultdict(int)
+    for file in reader.all("image_file"):
+        filed[file.data["task"]] += 1
+    found = []
+    for task in reader.all("task"):
+        if not is_open(task):
+            continue
+        if task.data.get("completed"):
+            found.append((task, f"has the completed date {task.data['completed']}"))
+        elif filed[task.id]:
+            found.append((task, f"has {filed[task.id]} image file(s)"))
+    return found
+
+
+def finished(reader: Reader, start: date) -> list[Record]:
+    """Return the tasks completed in the week from ``start``."""
+    end = start + timedelta(days=7)
+    done = [t for t in reader.all("task") if t.data["status"] == "Done"]
+    return [t for t in done if start.isoformat() <= str(t.data.get("completed")) < end.isoformat()]
 
 
 @dataclass(frozen=True)
@@ -67,17 +74,21 @@ class DueList:
     today: list[Record]
     this_week: list[Record]
     later: list[Record]
+    deferred: list[Record]
+    """Put off on purpose; listed apart so that they do not count as overdue."""
 
 
 def due_list(reader: Reader, today: date) -> DueList:
     """Sort open tasks by when they are due."""
-    groups = DueList([], [], [], [])
+    groups = DueList([], [], [], [], [])
     sunday = today + timedelta(days=6 - today.weekday())
     for task in sorted(
         (t for t in reader.all("task") if is_open(t)), key=lambda t: (due(t), t.id)
     ):
         day = due(task)
-        if day < today:
+        if task.data["status"] == "Deferred":
+            groups.deferred.append(task)
+        elif day < today:
             groups.overdue.append(task)
         elif day == today:
             groups.today.append(task)
@@ -154,7 +165,7 @@ def reschedule(writer: Writer, task: Record, new_due: date, reason: str) -> Reco
 def set_status(writer: Writer, task: Record, status: str, reason: str) -> Record:
     """Change a task's state for a reason. For Done use :func:`finish`."""
     if status == "Done":
-        raise RuleError("Mark a task as done on the Record page, where its records are checked.")
+        raise RuleError("Mark a task as done on the Today page.")
     if status not in TASK_STATES:
         raise RuleError(f"{status!r} is not a task status.")
     data = {**task.data, "status": status}
@@ -167,28 +178,49 @@ def finish(
     writer: Writer,
     task: Record,
     completed: date,
-    minutes: float | None,
-    absent: dict[str, str] | None = None,
+    minutes: float | None = None,
+    *,
+    note: str = "",
+    problem: bool = False,
+    evidence: bool = True,
 ) -> Record:
-    """Mark a task as done, if each expected record is there or its absence explained (SCH-04)."""
+    """Mark a task as done (SCH-04).
+
+    ``evidence`` says whether the task has what it needs; without it, or with a
+    problem, a note must say what happened.
+    """
     if task.data["status"] == "Done":
         raise RuleError(f"{task.id} is already done.")
-    reasons = {k: v.strip() for k, v in (absent or {}).items() if v.strip()}
+    note = note.strip()
+    if problem and not note:
+        raise RuleError(f"{task.id}: say in the note what the problem is.")
+    if not (evidence or note or task.data.get("evidence")):
+        raise RuleError(
+            f"{task.id} has no image file, photo, or reading yet. File them first, "
+            "or say in the note why there are none."
+        )
     data: dict[str, Any] = {
         **task.data,
         "status": "Done",
         "completed": completed.isoformat(),
-        "actual_min": minutes,
+        "actual_min": minutes if minutes is not None else task.data.get("actual_min"),
+        "problem": problem,
     }
-    if reasons:
-        data["absent"] = {**(task.data.get("absent") or {}), **reasons}
-    found = records_of(writer, task.id)
-    gaps = [s for s in expected(task) if not found[s] and not (data.get("absent") or {}).get(s)]
-    if gaps:
-        raise RuleError(
-            f"Still missing: {', '.join(gaps)}. Add a record, or say why there is none."
-        )
+    if note:
+        data["evidence"] = f"PROBLEM: {note}" if problem else note
     return writer.put("task", task.id, data, base=task.revision, reason="done")
+
+
+def put_off(writer: Writer, task: Record, status: str, note: str = "") -> Record:
+    """Defer a task or mark it as not applicable; only the latter needs a reason."""
+    note = note.strip()
+    if status == "Not applicable" and not note:
+        raise RuleError(f"{task.id}: say in the note why it does not apply.")
+    done = set_status(writer, task, status, note or "no reason given")
+    if not note:
+        return done
+    data = {**done.data, "evidence": note}
+    return writer.put("task", task.id, data, base=done.revision, reason=note)
 
 
 def _reason(text: str) -> str:

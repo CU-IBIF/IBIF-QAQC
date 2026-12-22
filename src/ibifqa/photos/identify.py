@@ -1,8 +1,8 @@
 """Suggesting what a photo shows, for a person to confirm (COL-11, COL-12).
 
-A suggestion is confident only when the photo carries exactly one known label,
-or its file name plainly names one inspection point, and nothing contradicts
-it. Everything else is unidentified, with the possibilities listed. The time
+A suggestion is confident only when the text on a barrel fits exactly one
+listed objective, or the file name plainly names one inspection point, and
+nothing contradicts it. Everything else is unidentified, with the possibilities listed. The time
 taken picks between due tasks but never identifies a photo on its own. Nothing
 here files a photo.
 """
@@ -15,11 +15,14 @@ from dataclasses import dataclass
 from datetime import date
 
 from ibifqa.photos.catalogue import FACILITY, Catalogue, Point
+from ibifqa.photos.engraving import Barrel, part_numbers, read_barrel
 from ibifqa.photos.inbox import Photo
-from ibifqa.photos.labels import parse_payload
 
 TASK_WINDOW_DAYS = 3
 """A task is suggested when its due date is at most this far from the day of the photo."""
+
+PAIR_SECONDS = 180
+"""Longest time between two photos of a run of objective photos."""
 
 _TASK_ID = re.compile(r"(?<![A-Z0-9])[A-Z]+\d*-\d+(?!\d)")
 # Names that cameras, phones, and mail programs give. Their numbers mean nothing:
@@ -156,52 +159,123 @@ def _task_for(point: str, photo: Photo, tasks: Sequence[DueTask]) -> tuple[str |
     return best[0].id, f"taken {day}, task {best[0].id} due {best[0].due}"
 
 
-def suggest(photo: Photo, catalogue: Catalogue, tasks: Sequence[DueTask] = ()) -> Suggestion:
-    """Suggest the inspection point and task of one photo."""
+def _fitting(barrel: Barrel, photo: Photo, points: Collection[Point]) -> list[Point]:
+    """Return the listed objectives that a barrel's text fits."""
+    fits = [
+        p
+        for p in points
+        if p.magnification == barrel.magnification
+        and p.na == barrel.na
+        and barrel.immersion in {None, p.immersion}
+    ]
+    if len(fits) > 1:
+        parts = part_numbers(photo.texts)
+        fits = [p for p in fits if p.parts & parts] or fits
+    return fits
+
+
+def _from_barrel(
+    barrel: Barrel, photo: Photo, catalogue: Catalogue, asset: str | None
+) -> tuple[str | None, tuple[str, ...], list[str]]:
+    """Return the point, or the possible ones, and the reasons.
+
+    The same objective model can sit on two microscopes, so the microscope must
+    be known: chosen by the person, in the file name, or because every
+    microscope's objectives are listed and only one fits.
+    """
+    reasons = [f"the barrel reads {barrel}"]
+    words = name_words(photo.name)
+    named = {a.id for a in catalogue.assets.values() if a.words & words}
+    where = {asset} if asset else named
+    if asset and named and asset not in named:
+        return None, (), [*reasons, "the file name says another instrument"]
+    if magnifications(photo.name) - {barrel.magnification}:
+        return None, (), [*reasons, "the file name gives another magnification"]
+    points = [p for p in catalogue.points.values() if p.magnification]
+    fits = _fitting(barrel, photo, [p for p in points if not where or p.asset in where])
+    if not fits:
+        text = f"no such objective is listed for {', '.join(sorted(where)) or 'any microscope'}"
+        return None, (), [*reasons, text]
+    if len(fits) > 1:
+        return None, tuple(p.id for p in fits), [*reasons, f"{len(fits)} listed objectives fit"]
+    if not where and any(p.stand_in for p in catalogue.points.values()):
+        text = "choose the microscope: not all have their objectives listed"
+        return None, (fits[0].id,), [*reasons, text]
+    return fits[0].id, (), reasons
+
+
+def suggest(
+    photo: Photo,
+    catalogue: Catalogue,
+    tasks: Sequence[DueTask] = (),
+    asset: str | None = None,
+) -> Suggestion:
+    """Suggest the inspection point and task of one photo.
+
+    ``asset`` is the microscope the person says the photos are of, if any.
+    """
     reasons: list[str] = []
-    labels = {p for p in map(parse_payload, photo.codes) if p is not None}
-    known = sorted(labels & catalogue.points.keys())
-    unknown = sorted(labels - catalogue.points.keys())
-    named = points_from_name(catalogue, photo.name)
-    plain = _name_is_plain(catalogue, photo.name, named)
     point: str | None = None
     possible: tuple[str, ...] = ()
-
-    if unknown:
-        reasons.append("label not in the list of inspection points: " + ", ".join(unknown))
-    if len(known) > 1:
-        reasons.append("several labels in the picture: " + ", ".join(known))
-        possible = tuple(known)
-    elif known and unknown:
-        possible = tuple(known)
-    elif known:
-        reasons.append(f"label {known[0]} in the picture")
-        if named and known[0] not in named:
-            reasons.append("the file name says something else: " + ", ".join(named))
-            possible = (known[0], *named)
-        elif _other_magnification(catalogue.points[known[0]], photo.name):
-            reasons.append("the file name gives another magnification")
-            possible = tuple(dict.fromkeys((known[0], *named)))
-        else:
-            point = known[0]
+    barrel = read_barrel(photo.texts)
+    named = points_from_name(catalogue, photo.name)
+    if barrel is not None:
+        point, possible, reasons = _from_barrel(barrel, photo, catalogue, asset)
+        if point and named and point not in named:
+            reasons.append("the file name says something else: " + ", ".join(named[:3]))
+            possible = (point, *named)
+            point = None
     elif named:
         reasons.append(
             "file name matches " + (", ".join(named) if len(named) <= 3 else f"{len(named)} items")
         )
-        if plain and not unknown:
+        if _name_is_plain(catalogue, photo.name, named):
             point = named[0]
         else:
             possible = named
     if not reasons:
-        reasons.append("no label in the picture and nothing useful in the file name")
+        reasons.append("no objective text in the picture and nothing useful in the file name")
 
     if point is not None:
         task, why = _task_for(point, photo, tasks)
         return Suggestion(point, task, (), (*reasons, why) if tasks else tuple(reasons))
-    if not possible and photo.taken is not None:
+    if not possible and barrel is None and photo.taken is not None:
         day = photo.taken.date()
         due = {p for t in tasks if t.due == day for p in t.points}
         if due:
             possible = tuple(sorted(due))
             reasons.append(f"items due on {day}")
     return Suggestion(None, None, possible, tuple(reasons))
+
+
+def pair_tops(photos: Sequence[Photo]) -> dict[str, Photo]:
+    """Match photos of a top face, which carries no text, to the barrel photo after them.
+
+    Only runs of top, barrel, top, barrel, ... are paired, each within
+    :data:`PAIR_SECONDS` of the one before. If one is missing, nothing in that
+    run is paired and the person chooses.
+
+    Returns
+    -------
+    dict
+        The barrel photo by the SHA-256 of the top photo.
+    """
+    timed = sorted((p for p in photos if p.taken), key=lambda p: (p.taken, p.name))
+    runs: list[list[Photo]] = []
+    for photo in timed:
+        before = runs[-1][-1].taken if runs else None
+        near = before and photo.taken and (photo.taken - before).total_seconds() <= PAIR_SECONDS
+        if near:
+            runs[-1].append(photo)
+        else:
+            runs.append([photo])
+    pairs: dict[str, Photo] = {}
+    for run in runs:
+        tops, barrels = run[::2], run[1::2]
+        if (
+            len(tops) == len(barrels)
+            and all(read_barrel(b.texts) for b in barrels)
+            and not any(read_barrel(t.texts) for t in tops)
+        ):
+            pairs |= {t.sha256: b for t, b in zip(tops, barrels, strict=True)}
+    return pairs

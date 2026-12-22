@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date, datetime
 from functools import partial
 from pathlib import Path
@@ -10,11 +11,12 @@ from typing import Any
 
 import pytest
 
-from ibifqa.photos.catalogue import Catalogue
+from ibifqa.cli import main
+from ibifqa.photos.catalogue import Catalogue, load_catalogue
 from ibifqa.photos.identify import suggest
-from ibifqa.photos.inbox import read_photo
+from ibifqa.photos.inbox import Photo, read_photo
 from ibifqa.photos.synthetic import render, save
-from ibifqa.services import collect, people, schedule
+from ibifqa.services import collect, objectives, people, schedule
 from ibifqa.services.schedule import RuleError
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
@@ -109,47 +111,99 @@ def test_moving_a_task(folder: DataFolder, change: Change) -> None:
     assert (moved.data["due"], moved.data["original_due"]) == ("2027-01-11", "2027-01-05")
     with pytest.raises(RuleError, match="cannot be moved"):
         change(lambda w: schedule.reschedule(w, done, DAY, "x"))
-    with pytest.raises(RuleError, match="Record page"):
+    with pytest.raises(RuleError, match="Today page"):
         change(lambda w: schedule.set_status(w, moved, "Done", "x"))
     with pytest.raises(RuleError, match="not a task status"):
         change(lambda w: schedule.set_status(w, moved, "Lost", "x"))
 
 
 @pytest.mark.req("SCH-03", "SCH-04", "COL-06")
-def test_done_needs_every_record_or_a_reason(folder: DataFolder, change: Change) -> None:
+def test_done_needs_evidence_or_a_note(folder: DataFolder, change: Change) -> None:
     with folder.read() as reader:
-        check = get(reader, "Q05-03")
-        assert schedule.expected(check) == ("Measurements", "Inspections")
+        check, gauges = get(reader, "Q05-03"), get(reader, "Q05-01")
+        assert not collect.ready(reader, FORMS, check)
+        assert collect.ready(reader, FORMS, gauges)  # no evidence is asked for
+    with pytest.raises(RuleError, match="or say in the note why"):
+        change(lambda w: schedule.finish(w, check, DAY, evidence=False))
+    with pytest.raises(RuleError, match="what the problem is"):
+        change(lambda w: schedule.finish(w, check, DAY, problem=True))
     rows = [{"metric": "CO2 readback", "value": 5.2, "unit": "%"}]
     change(lambda w: collect.save_rows(w, check, "measurement", rows, FORMS))
     with folder.read() as reader:
-        assert schedule.still_needed(reader, check) == ("Inspections",)
-    with pytest.raises(RuleError, match="Still missing: Inspections"):
-        change(lambda w: schedule.finish(w, check, DAY, 12))
-    change(lambda w: schedule.finish(w, check, DAY, 12, {"Inspections": "no access"}))
+        assert collect.evidence(reader, check.id) == {"image files": 0, "photos": 0, "readings": 1}
+        assert collect.ready(reader, FORMS, check)
+    change(lambda w: schedule.finish(w, check, DAY, 12))
+    change(lambda w: schedule.finish(w, gauges, DAY, note="N2 low", problem=True))
     with folder.read() as reader:
         done = get(reader, "Q05-03")
+        bad = get(reader, "Q05-01")
+        assert {t.id for t in schedule.finished(reader, date(2027, 1, 4))} == {"Q05-01", "Q05-03"}
+        assert schedule.finished(reader, date(2026, 12, 28)) == []
     assert (done.data["status"], done.data["completed"]) == ("Done", "2027-01-05")
-    assert (done.data["actual_min"], done.data["absent"]) == (12, {"Inspections": "no access"})
+    assert (done.data["actual_min"], done.data["problem"]) == (12, False)
+    assert (bad.data["evidence"], bad.data["actual_min"]) == ("PROBLEM: N2 low", None)
     with pytest.raises(RuleError, match="already done"):
         change(lambda w: schedule.finish(w, done, DAY, 1))
 
 
-def test_all_relevant_logs(change: Change) -> None:
-    record = change(
-        lambda w: w.put("task", *task("A", "2027-01-05", destination="All relevant logs"), base=0)
-    )
-    assert "BPAE pairs" not in schedule.expected(record)
-    assert len(schedule.expected(record)) == 4
+@pytest.mark.req("SCH-04", "SCH-05")
+def test_putting_tasks_off(folder: DataFolder, change: Change) -> None:
+    with folder.read() as reader:
+        first, second = get(reader, "Q05-01"), get(reader, "Q05-02")
+    change(lambda w: schedule.put_off(w, first, "Deferred"))
+    with pytest.raises(RuleError, match="why it does not apply"):
+        change(lambda w: schedule.put_off(w, second, "Not applicable"))
+    change(lambda w: schedule.put_off(w, second, "Not applicable", "no bottle in use"))
+    with folder.read() as reader:
+        assert get(reader, "Q05-01").data["status"] == "Deferred"
+        groups = schedule.due_list(reader, date(2027, 1, 20))
+        assert [t.id for t in groups.deferred] == ["Q05-01"]
+        assert "Q05-01" not in {t.id for t in groups.overdue}
+        assert get(reader, "Q05-02").data["evidence"] == "no bottle in use"
 
 
-@pytest.mark.req("COL-01")
-def test_forms_fit_the_instrument(catalogue: Catalogue) -> None:
-    items = collect.items_for(FORMS, catalogue, "PSF", "SP8")
-    assert items == ["SP8-10X-AIR-0.40", "SP8-63X-OIL-1.40", "SP8-63X-WATER-1.20"]
-    assert collect.items_for(FORMS, catalogue, "SUP", "980")[:2] == ["980-CO2", "980-COOLING"]
-    assert "980-CO2" not in collect.items_for(FORMS, catalogue, "SUP", "SP8")
-    assert collect.items_for(FORMS, catalogue, "PAIR", "980") == []
+@pytest.mark.req("SCH-02")
+def test_open_tasks_that_look_done(folder: DataFolder, change: Change) -> None:
+    key, data = task("Q02-05", "2026-12-16", completed="2026-12-21")
+    change(lambda w: w.put("task", key, data, base=0))
+    with folder.read() as reader:
+        ((found, why),) = schedule.loose_ends(reader)
+    assert (found.id, why) == ("Q02-05", "has the completed date 2026-12-21")
+
+
+@pytest.mark.req("COL-01", "COL-02")
+def test_forms_fit_the_task(folder: DataFolder, change: Change, catalogue: Catalogue) -> None:
+    def make(code: str, asset: str) -> Record:
+        key, data = task(f"{code}-{asset}", "2027-01-05", code=code, asset=asset)
+        found: Record = change(lambda w: w.put("task", key, data, base=0))
+        return found
+
+    month, laser = make("MONTH", "SP8"), make("PRE", "MAITAI")
+    simple = [make(*pair) for pair in (("PSF", "SP8"), ("PRE", "SP8"), ("NEW", "980"))]
+    assert collect.has_form(FORMS, month)
+    assert collect.has_form(FORMS, laser)
+    assert not any(collect.has_form(FORMS, t) for t in simple)
+    assert collect.points_for(FORMS, catalogue, simple[0]) == [
+        "SP8-10X-AIR-0.40",
+        "SP8-63X-OIL-1.40",
+        "SP8-63X-WATER-1.20",
+    ]
+    assert collect.points_for(FORMS, catalogue, make("SUP", "980")) == ["980-CO2", "980-COOLING"]
+    assert collect.points_for(FORMS, catalogue, make("SUP", "SP8")) == []
+    with folder.read() as reader:
+        assert collect.start_rows(reader, FORMS, month)[0] == {
+            "metric": "Laser power",
+            "channel": None,
+            "unit": "mW",
+        }
+    lines = [
+        {"metric": "Laser power", "channel": c, "value": 1.5, "unit": "mW"} for c in ("488", "561")
+    ]
+    change(lambda w: collect.save_rows(w, month, "measurement", lines, FORMS))
+    with folder.read() as reader:
+        start = collect.start_rows(reader, FORMS, month)
+    assert [r.get("channel") for r in start[:3]] == ["488", "561", None]
+    assert not any("value" in r for r in start)
 
 
 @pytest.mark.req("COL-03")
@@ -208,8 +262,8 @@ def test_photo_is_filed_and_linked(
     tmp_path: Path,
     photo_first: bool,
 ) -> None:
-    path = tmp_path / "image0.png"
-    picture = render(catalogue, "FAC-N2", labels=["FAC-N2"], size=(2016, 1512))
+    path = tmp_path / "n2 today.png"
+    picture = render(catalogue, "FAC-N2", size=(2016, 1512))
     save(picture, path, taken=datetime(2027, 1, 5, 9))
     with folder.read() as reader:
         first = get(reader, "Q05-01")
@@ -228,14 +282,18 @@ def test_photo_is_filed_and_linked(
     for step in (file, inspect) if photo_first else (inspect, file):
         change(step)
     with folder.read() as reader:
-        (record,) = reader.all("inspection")
+        records = reader.all("inspection")
         (filed,) = reader.all("photo")
         latest = collect.previous_photo(reader, "FAC-N2")
         assert latest == filed
         assert collect.previous_photo(reader, "FAC-CO2") is None
-    assert record.data["photo"] == filed.data["stored"]
+    assert {r.data["photo"] for r in records} == {filed.data["stored"]}
+    assert "120" in {r.data["reading"] for r in records}
     assert (folder.home / filed.data["stored"]).read_bytes() == path.read_bytes()
-    assert (filed.data["received_name"], filed.data["suggested_point"]) == ("image0.png", "FAC-N2")
+    assert (filed.data["received_name"], filed.data["suggested_point"]) == (
+        "n2 today.png",
+        "FAC-N2",
+    )
     with pytest.raises(RuleError, match="already been filed"):
         change(file)
 
@@ -290,3 +348,95 @@ def test_wrong_forms_file(tmp_path: Path) -> None:
     path.write_text("forms: {A: {}}\nplausible: {mW: [1]}")
     with pytest.raises(RuleError, match="forms file"):
         collect.load_forms(path)
+
+
+@pytest.mark.req("COL-12", "REP-02")
+def test_photo_alone_makes_the_inspection(
+    folder: DataFolder, change: Change, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    path = tmp_path / "n2.png"
+    save(render(catalogue, "FAC-N2", size=(800, 600)), path, taken=datetime(2027, 1, 5, 9))
+    photo = read_photo(path)
+    found = suggest(photo, catalogue)
+    change(lambda w: collect.file_photo(w, folder, photo, "FAC-N2", "Q05-01", found, catalogue))
+    with folder.read() as reader:
+        (row,) = reader.all("inspection")
+        (filed,) = reader.all("photo")
+        assert collect.evidence(reader, "Q05-01") == {"image files": 0, "photos": 1, "readings": 0}
+    assert (row.data["item"], row.data["date"]) == ("FAC-N2", "2027-01-05")
+    assert (row.data["photo"], row.data["inspector"]) == (filed.data["stored"], "Ann")
+
+
+@pytest.mark.req("AST-03", "COL-15")
+def test_objectives_are_listed_from_photos(
+    folder: DataFolder,
+    change: Change,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    shipped = load_catalogue()
+
+    def shot(name: str, seed: int, *texts: str) -> Photo:
+        path = tmp_path / name
+        save(render(shipped, "SP8-OBJ", size=(800, 600), seed=seed), path)
+        return replace(read_photo(path), texts=texts)
+
+    def add(barrel: Photo, top: Photo | None = None, **changes: Any) -> Record:
+        values: dict[str, Any] = {
+            "asset": "SP8",
+            "zoom": 63.0,
+            "na": 1.4,
+            "medium": "oil",
+            "name": "",
+        }
+        values |= changes
+        made: Record = change(
+            lambda w: objectives.add(w, folder, shipped, **values, barrel=barrel, top=top)
+        )
+        return made
+
+    writing = ("63x/1.40 Oil", "11506350")
+    first = add(shot("b.png", 1, *writing), shot("t.png", 2))
+    second = add(shot("b2.png", 3, "63x/1.40 Oil", "11506351"))
+    assert (first.id, second.id) == ("SP8-63X-OIL-1.40", "SP8-63X-OIL-1.40-2")
+    with folder.read() as reader:
+        known = objectives.with_objectives(shipped, reader)
+        top = collect.previous_photo(reader, first.id, "top")
+        barrel = collect.previous_photo(reader, first.id, "barrel")
+    assert top is not None
+    assert barrel is not None
+    assert top.data["received_name"] == "t.png"
+    assert "SP8-OBJ" not in known.points
+    assert "SP8" not in objectives.missing(known)
+    assert "980" in objectives.missing(known)
+    later = shot("later.png", 4, *writing)
+    assert suggest(later, known, asset="SP8").point == first.id
+
+    # The command line knows the listed objectives too.
+    inbox = tmp_path / "new"
+    inbox.mkdir()
+    drawn = render(shipped, "SP8-OBJ", engraving=writing, size=(1200, 900))
+    save(drawn, inbox / "image7.png")
+    (tmp_path / "answers.csv").write_text(f"file,point\nimage7.png,{first.id}\n")
+    monkeypatch.setenv("IBIFQA_LOCAL", str(tmp_path / "local"))
+    photos = ["photos", "--data", str(folder.home)]
+    assert main([*photos, "check", str(inbox), str(tmp_path / "answers.csv")]) == 0
+    line = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("barrel"))
+    assert line.split() == ["barrel", "1", "1", "0", "0"]
+
+    with pytest.raises(RuleError, match="reason"):
+        change(lambda w: objectives.remove(w, first, ""))
+    change(lambda w: objectives.remove(w, first, "sold"))
+    with folder.read() as reader:
+        assert [r.id for r in objectives.listed(reader, "SP8")] == [second.id]
+    third = add(shot("b3.png", 5, *writing))
+    assert third.id == "SP8-63X-OIL-1.40-3"  # an ID is never used again
+    mistakes: tuple[tuple[dict[str, Any], str], ...] = (
+        ({"asset": "FAC"}, "microscope"),
+        ({"medium": "None"}, "immersion"),
+        ({"na": 0.0}, "magnification and the NA"),
+    )
+    for wrong, message in mistakes:
+        with pytest.raises(RuleError, match=message):
+            add(shot("x.png", 6), **wrong)

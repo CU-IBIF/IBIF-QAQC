@@ -42,35 +42,79 @@ def load_forms(path: Path | None = None) -> Forms:
         raise RuleError(f"The forms file cannot be used: {exc}") from None
 
 
-def items_for(forms: Forms, catalogue: Catalogue, code: str, asset: str) -> list[str]:
-    """Return the inspection items of a task: point IDs, or plain words."""
+def form(forms: Forms, task: Record) -> dict[str, Any]:
+    """Return what a task asks for; its instrument may have a form of its own."""
+    code, asset = str(task.data["code"]), str(task.data["asset"])
+    return forms.forms.get(f"{code} {asset}", forms.forms.get(code, {}))
+
+
+def has_form(forms: Forms, task: Record) -> bool:
+    """Whether a task has readings or checks to fill in."""
+    return any(form(forms, task).get(k) for k in ("readings", "lines", "checks"))
+
+
+def points_for(forms: Forms, catalogue: Catalogue, task: Record) -> list[str]:
+    """Return the inspection points a task wants photos of."""
+    asset = str(task.data["asset"])
     found: list[str] = []
-    for entry in forms.forms.get(code, {}).get("inspections", []):
+    for entry in form(forms, task).get("photos", []):
         if entry == "objectives":
             found += [
                 p.id
                 for p in catalogue.points.values()
                 if p.asset == asset and (p.stand_in or p.magnification)
             ]
-        elif entry not in catalogue.points or catalogue.points[entry].asset == asset:
+        elif entry in catalogue.points and catalogue.points[entry].asset == asset:
             found.append(entry)
     return found
 
 
-def metrics_for(forms: Forms, code: str) -> dict[str, str]:
-    """Return the metrics of a task with their units."""
-    return dict(forms.forms.get(code, {}).get("measurements", {}))
+def start_rows(reader: Reader, forms: Forms, task: Record) -> list[Row]:
+    """Return the empty readings of a task; laser lines are those used last time."""
+    asked = form(forms, task)
+    rows: list[Row] = []
+    earlier = [m for m in reader.all("measurement") if m.data.get("asset") == task.data["asset"]]
+    for metric, unit in asked.get("lines", {}).items():
+        same = [m for m in earlier if m.data.get("metric") == metric and m.data.get("channel")]
+        last = max(same, key=lambda m: m.seq).data.get("task") if same else None
+        lines = [m.data["channel"] for m in same if m.data.get("task") == last]
+        rows += [
+            {"metric": metric, "channel": c, "unit": unit} for c in dict.fromkeys(lines or [None])
+        ]
+    rows += [{"metric": m, "unit": u} for m, u in asked.get("readings", {}).items()]
+    return rows
+
+
+def evidence(reader: Reader, task_id: str) -> dict[str, int]:
+    """Count what a task has: image files, photos, and readings (SCH-03)."""
+
+    def count(kind: str) -> int:
+        return sum(r.data.get("task") == task_id for r in reader.all(kind))
+
+    sheets = ("measurement", "psf", "intensity", "bpae")
+    typed = [
+        r
+        for r in reader.all("inspection")
+        if r.data.get("task") == task_id and not r.data.get("photo")
+    ]
+    return {
+        "image files": count("image_file"),
+        "photos": count("photo"),
+        "readings": sum(map(count, sheets)) + len(typed),
+    }
+
+
+def ready(reader: Reader, forms: Forms, task: Record) -> bool:
+    """Whether a task can be marked as done without a note (SCH-04)."""
+    return not form(forms, task).get("evidence") or any(evidence(reader, task.id).values())
 
 
 def due_tasks(reader: Reader, forms: Forms, catalogue: Catalogue) -> list[DueTask]:
     """Return open tasks with the items they need photos of, for the photo inbox."""
     tasks = []
     for task in reader.all("task"):
-        if is_open(task):
-            items = items_for(forms, catalogue, str(task.data["code"]), str(task.data["asset"]))
-            points = frozenset(i for i in items if i in catalogue.points)
-            if points:
-                tasks.append(DueTask(task.id, due(task), points))
+        if is_open(task) and (points := points_for(forms, catalogue, task)):
+            tasks.append(DueTask(task.id, due(task), frozenset(points)))
     return tasks
 
 
@@ -180,8 +224,12 @@ def file_photo(
     task_id: str | None,
     suggestion: Suggestion,
     catalogue: Catalogue,
+    view: str = "",
 ) -> Record:
-    """File a photo under the item and task a person confirmed (COL-12)."""
+    """File a photo under the item and task a person confirmed (COL-12).
+
+    ``view`` is ``top`` or ``barrel`` for a photo of an objective.
+    """
     if point not in catalogue.points:
         raise RuleError(f"{point} is not in the list of inspection points.")
     task = writer.get("task", task_id) if task_id else None
@@ -197,6 +245,8 @@ def file_photo(
         digest,
         {
             "point": point,
+            "view": view,
+            "text": list(photo.texts),
             "asset": catalogue.points[point].asset,
             "task": task_id,
             "received_name": photo.name,
@@ -214,8 +264,28 @@ def file_photo(
         base=0,
     )
     if task_id:
+        _inspected(writer, record)
         link_photos(writer, task_id)
     return record
+
+
+def _inspected(writer: Writer, photo: Record) -> None:
+    """Add the inspection a photo stands for, unless one is there: nobody has to type it."""
+    data = photo.data
+    same = (data["task"], data["point"])
+    if any((r.data.get("task"), r.data.get("item")) == same for r in writer.all("inspection")):
+        return
+    row: Row = {c.key: None for c in BY_KIND["inspection"].columns}
+    row |= {
+        "task": data["task"],
+        "asset": data["asset"],
+        "item": data["point"],
+        "date": str(data["taken"] or photo.at)[:10],
+        "type": "Photo",
+        "photo": data["stored"],
+        "inspector": photo.person,
+    }
+    writer.put("inspection", f"INSP-{uuid.uuid4().hex[:10]}", row, base=0)
 
 
 def link_photos(writer: Writer, task_id: str) -> None:
@@ -235,9 +305,13 @@ def link_photos(writer: Writer, task_id: str) -> None:
             writer.put("inspection", record.id, data, base=record.revision, reason="photo linked")
 
 
-def previous_photo(reader: Reader, point: str) -> Record | None:
+def previous_photo(reader: Reader, point: str, view: str = "") -> Record | None:
     """Return the latest filed photo of an item, to compare with a new one."""
-    photos = [p for p in reader.all("photo") if p.data["point"] == point]
+    photos = [
+        p
+        for p in reader.all("photo")
+        if (p.data["point"], p.data.get("view", "")) == (point, view)
+    ]
     return max(photos, key=lambda p: (p.data.get("taken") or p.at, p.seq), default=None)
 
 

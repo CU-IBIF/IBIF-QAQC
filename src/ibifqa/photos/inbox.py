@@ -10,12 +10,13 @@ import hashlib
 import io
 import warnings
 from collections.abc import Collection, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-import zxingcpp
 from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
+
+from ibifqa.photos.engraving import read_text
 
 FORMATS = frozenset({"JPEG", "MPO", "PNG", "TIFF"})
 """Accepted formats, recognised by content. MPO is a JPEG with extra pictures, as some
@@ -50,9 +51,9 @@ class Photo:
     taken: datetime | None
     """Local time on the phone when the picture was taken."""
     has_location: bool
-    codes: tuple[str, ...]
-    """Texts of the distinct QR codes in the picture."""
     warnings: tuple[str, ...]
+    texts: tuple[str, ...] = ()
+    """Lines of text in the picture; see :func:`with_text`."""
 
     @property
     def name(self) -> str:
@@ -109,15 +110,6 @@ def _taken(image: Image.Image) -> datetime | None:
     return None
 
 
-def read_codes(image: Image.Image) -> tuple[str, ...]:
-    """Return the distinct QR texts in an upright picture."""
-    grey = image.convert("L")
-    found = zxingcpp.read_barcodes(
-        grey, formats=zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode)
-    )
-    return tuple(sorted({result.text for result in found if result.text}))
-
-
 def read_photo(path: Path, known: Collection[str] = ()) -> Photo:
     """Read one file.
 
@@ -157,9 +149,17 @@ def read_photo(path: Path, known: Collection[str] = ()) -> Photo:
         *upright.size,
         taken,
         has_location,
-        read_codes(upright),
         tuple(notes),
     )
+
+
+def with_text(photo: Photo) -> Photo:
+    """Return the photo with the text in its picture, which takes a second or two."""
+    try:
+        data = photo.path.read_bytes()
+    except OSError as exc:
+        raise PhotoError(f"cannot be read ({exc.strerror or exc})") from None
+    return replace(photo, texts=read_text(ImageOps.exif_transpose(_open(data))))
 
 
 def scan(folder: Path, filed: Collection[str] = ()) -> Iterator[Photo | Unreadable]:
@@ -173,7 +173,7 @@ def scan(folder: Path, filed: Collection[str] = ()) -> Iterator[Photo | Unreadab
         ):
             continue
         try:
-            photo = read_photo(path, seen)
+            photo = with_text(read_photo(path, seen))
         except PhotoError as exc:
             yield Unreadable(path, str(exc))
             continue

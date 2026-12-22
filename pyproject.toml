@@ -17,8 +17,8 @@ dependencies = [
     "pandas>=2.2",       # BSD
     "streamlit>=1.54",   # Apache-2.0
     "PyYAML>=6.0",       # MIT
-    "segno>=1.6",        # BSD; draws the QR codes on labels
-    "zxing-cpp>=3.0",    # Apache-2.0; reads the QR codes in photos
+    "rapidocr>=3.9",     # Apache-2.0; reads the text on objectives, model included
+    "onnxruntime>=1.20", # MIT; runs that model on this computer
     "numpy>=2.1",        # BSD
 ]
 
@@ -74,5 +74,5 @@ files = ["src", "tests", "tools"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["zxingcpp", "segno", "pandas"]
+module = ["onnxruntime", "rapidocr", "pandas"]
 ignore_missing_imports = true

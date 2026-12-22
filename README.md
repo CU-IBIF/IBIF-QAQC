@@ -37,9 +37,28 @@ Use an empty test folder at first:
 1. Enter the folder and press **Create a new one**, then give your name.
 2. On **Data**, import a copy of the workbook. You see a check of every sheet
    before anything is saved.
-3. **Today** lists what is due. **Record** is the form for a task. **Photo
-   inbox** suggests what each photo shows, for you to confirm.
-4. On **Settings**, choose a snapshot folder on a different drive.
+3. On **Settings**, choose the image folder and a snapshot folder on a
+   different drive.
+
+Day to day:
+
+- **Images.** Save them in the image folder with a name that starts with the
+  task ID, e.g. `Q01-08 SR.czi`. **Image files** proposes the full name,
+  files them, and marks their tasks as done.
+- **Tasks without images.** On **Today**, choose an outcome: Done, Problem,
+  Deferred, or Not applicable. A note is needed only for a problem, for
+  Not applicable, or if a check has nothing else to show.
+- **Readings** (power, grid, CO₂, laser). Fill in the task on **Forms**.
+- **Photos of objectives.** Photograph the top face first, then the barrel with
+  its writing. The first pair goes on **Objectives** and lists the objective;
+  later ones go through the **Photo inbox**.
+
+```
+image folder/
+  Q01-08 SR.czi                         new, as saved at the microscope
+  980/Q01-08-PAIR-980-20261207/         one folder per visit
+    Q01-08-PAIR-980-20261207-01-SR.czi  task-test-asset-date-number-note
+```
 
 Others use the same folder with **Use this data folder**. One person can change
 things at a time; everyone can look. To rebuild a lost data folder:
@@ -55,22 +74,23 @@ folder.
 ```
 ibifqa photos demo demo-photos          # generated photos to try
 ibifqa photos scan demo-photos          # what each one probably shows
-ibifqa photos labels --out labels.pdf   # labels to print at 100%
 ibifqa photos check FOLDER answers.csv  # compare with your own answers
 ```
 
 **Checking real photos without sharing them.** List your photos in
 `answers.csv` with the columns `file,point`, using the IDs in
-[inspection_points.yaml](src/ibifqa/config/inspection_points.yaml) and leaving
+[inspection_points.yaml](src/ibifqa/config/inspection_points.yaml) and on the
+Objectives page, and leaving
 `point` empty when none fits. `check` runs on your computer and prints only
 counts, which are safe to share. `--details` also names the files, for your own
 use. Do not add real photos to this repository.
 
-Each objective gets its own label. The objectives are not listed yet, so their
-labels cannot be printed; add them under `objectives` in the same file.
+Add `--data FOLDER` after `photos`, with your data folder, to use the objectives
+listed there. `check` then assumes that the right microscope was chosen, as on
+the Photo inbox page.
 
-The list of inspection points is a draft. Results on generated photos say
-nothing about recognising real objects by their appearance.
+The list of inspection points is a draft. Only drawn barrels
+have been read so far, so real engravings need this check.
 
 ## Development
 
