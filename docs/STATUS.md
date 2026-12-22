@@ -62,7 +62,7 @@ then power is entered by hand; such values are kept apart as "Readings".
 
 **Response**, measured on one computer with four cores and a local disk: 15,483
 entries (260 weeks), five sessions at once, 166 pages and 30 saves. 95% of pages
-were ready within 2.3 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
+were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
 5 s). The network drive has not been measured; `tools/load_test.py` does it.
 
 ### What ends each milestone
