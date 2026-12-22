@@ -1,6 +1,6 @@
 # IBIF QA Hub: Project Plan
 
-**Status:** Draft v0.4, for facility review (v0.4: photos as PNG or TIFF, training only offline, photo inbox started; v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
+**Status:** Draft v0.6, for facility review (v0.6: M1 in progress, how a change is saved in §4.1; v0.5: one label per objective; v0.4: photos as PNG or TIFF, training only offline, photo inbox started; v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
 **Date:** 2026-12-22
 **Working name:** IBIF QA Hub ("the hub"); Python package `ibifqa`
 **Companion documents:** [V&V Plan](VV_PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Trace matrices](TRACE_MATRICES.md) (generated) · [traceability.csv](traceability.csv) (generated)
@@ -302,18 +302,20 @@ Numbers marked † are proposals to be approved at M0.
                                                  A DIFFERENT DRIVE
 ```
 
-**How a change is saved.** (1) Take the edit lock, or already hold it. (2)
-Copy the current shared database if the local copy is out of date. (3) Apply
-the change to the local copy and check it. (4) Check again that the lock is
-still held and that the shared version has not moved. (5) Replace the shared
-file in one step. If any step fails, nothing is published and the entry stays
-as a draft.
+**How a change is saved.** The shared folder holds numbered versions of the
+database. (1) Take the edit lock, or already hold it. (2) Copy the newest
+version, say 123, to this computer if it is not there yet. (3) Apply the change
+to a working copy and check it completely. (4) Copy it to the network drive
+under a temporary name, and check that the lock is still held. (5) Give it the
+number 124, which the file server allows only once. If any step fails, version
+123 stays in force and the entry stays as a draft.
 
-The lock prevents conflicts in normal use; the version check catches the rare
-case where a computer sleeps, loses the drive, and returns after a takeover.
-A very small window remains between steps 4 and 5, as in any file-based lock.
-Publishing therefore also records the version it replaced, so such a case is
-detected at the next opening and reported instead of passing unnoticed.
+The lock prevents conflicts in normal use. Step 5 does not depend on it: if a
+computer sleeps, loses the drive, and returns after a takeover, number 124 is
+already taken and its save is refused. The last 20 versions are kept.
+
+Every revision holds a hash that includes the one before it. Each new version
+is checked when it is copied, so a row changed with another program is found.
 
 The widgets require a **local** database and allow only reports, status files,
 and backups on network folders. The hub reads those backups and does not open
@@ -497,6 +499,7 @@ Consequences for this plan:
 | Who approves when the manager is away? | The director | D-10, DEV-04, REC-12 |
 | How do phone photos arrive? | By e-mail, then saved; names must be flexible, and automatic identification may be key | COL-04, COL-10 to COL-15, NFR-02, D-12 |
 | May printed labels be placed at gauges, desiccant columns, objective positions, and instruments? | Yes | COL-11, COL-15, D-12 |
+| One label per microscope or per objective? | Per objective | AST-03, COL-15 |
 | How are photos sent? | At full resolution, with metadata | COL-11 can use the time taken; COL-14 stays as a check |
 | Which photo formats? | PNG or TIFF exports, not HEIC | COL-10 |
 | Where may training on photos happen? | Offline at the facility; no real photos are uploaded to development | COL-13, D-12 |
@@ -512,11 +515,15 @@ Question numbers are kept when others are answered.
     the facility and send only the printed counts. It shows whether exported
     PNG and TIFF files keep the time taken.
 
+15. **Objective list:** for each microscope, every objective with magnification,
+    immersion, and NA, and any identical pairs. Neither the protocol nor the
+    workbook lists them. Needed before labels are printed.
+
 **Before M2**
 
 6. **Is PSFWidget or MicrotubuleWidget running on any acquisition PC now**,
    and may its backups go to the network drive? Which PC is first?
-7. **Exact IDs:** objective IDs, and which widget instrument ID each asset
+7. **Exact IDs:** which widget instrument ID each asset
    uses. Is the Axioplan the same instrument as the Zeiss THC widefield? On
    which microscope is the Mai Tai?
 8. **File formats** from the ImageXpress, Olympus TIRF, and widefield systems:

@@ -13,6 +13,9 @@ requires-python = ">=3.12"
 authors = [{ name = "CU-IBIF" }]
 dependencies = [
     "pillow>=11",        # MIT-CMU
+    "openpyxl>=3.1",     # MIT
+    "pandas>=2.2",       # BSD
+    "streamlit>=1.54",   # Apache-2.0
     "PyYAML>=6.0",       # MIT
     "segno>=1.6",        # BSD; draws the QR codes on labels
     "zxing-cpp>=3.0",    # Apache-2.0; reads the QR codes in photos
@@ -26,6 +29,7 @@ dev = [
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
     "ruff>=0.6",
+    "types-openpyxl",
     "types-PyYAML",
 ]
 
@@ -54,7 +58,7 @@ src = ["src", "tests", "tools"]
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "N", "NPY", "RUF", "SIM", "PT", "D"]
 ignore = ["D105", "D107"]
-allowed-confusables = ["–"]
+allowed-confusables = ["–", "×"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
@@ -70,5 +74,5 @@ files = ["src", "tests", "tools"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["zxingcpp", "segno"]
+module = ["zxingcpp", "segno", "pandas"]
 ignore_missing_imports = true

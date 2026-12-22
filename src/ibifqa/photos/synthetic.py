@@ -129,10 +129,10 @@ def render(
     side = 0.62 * size[1]
     box = (0.05 * size[0], 0.19 * size[1], 0.05 * size[0] + side, 0.19 * size[1] + side)
     draw = ImageDraw.Draw(picture)
-    words = catalogue.points[shows].name.lower()
-    if "desiccant" in words:
+    point = catalogue.points[shows]
+    if "desiccant" in point.name.lower():
         _desiccant(draw, box, rng)
-    elif "objective" in words:
+    elif point.stand_in or point.magnification:
         _objective(draw, box, rng)
     else:
         _gauge(draw, box, rng)

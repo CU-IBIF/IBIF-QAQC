@@ -1,4 +1,4 @@
-"""Command line: ``ibifqa photos labels|scan|check|demo``."""
+"""Command line: ``ibifqa app``, ``ibifqa restore``, ``ibifqa photos ...``."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from ibifqa.photos.evaluate import evaluate, read_answers
 from ibifqa.photos.identify import DueTask, suggest
 from ibifqa.photos.inbox import Unreadable, scan
 from ibifqa.photos.labels import write_label_sheet
+from ibifqa.shared.locks import SharedError
 
 
 def read_tasks(path: Path, catalogue: Catalogue) -> list[DueTask]:
@@ -38,13 +39,18 @@ def read_tasks(path: Path, catalogue: Catalogue) -> list[DueTask]:
 
 
 def _labels(args: argparse.Namespace, catalogue: Catalogue) -> int:
-    wanted = args.points or list(catalogue.points)
+    waiting = [p.asset for p in catalogue.points.values() if p.stand_in]
+    wanted = args.points or [p.id for p in catalogue.points.values() if not p.stand_in]
     if unknown := [p for p in wanted if p not in catalogue.points]:
         raise ValueError(f"unknown inspection points: {', '.join(unknown)}")
+    if early := [p for p in wanted if catalogue.points[p].stand_in]:
+        raise ValueError(f"list the objectives before printing: {', '.join(early)}")
     if args.out.exists():
         raise ValueError(f"{args.out} exists; choose another name")
     pages = write_label_sheet(catalogue, wanted, args.out)
     print(f"wrote {len(wanted)} labels on {pages} page(s) to {args.out}; print at 100%")
+    if waiting and not args.points:
+        print(f"no objective labels yet for {', '.join(waiting)}: list their objectives first")
     return 0
 
 
@@ -90,13 +96,16 @@ def _demo(args: argparse.Namespace, catalogue: Catalogue) -> int:
         raise ValueError(f"{args.folder} is not empty")
     taken = datetime(2027, 1, 5, 9, 30)
     tilted = synthetic.Shot(tilt_deg=20, perspective=0.2, blur=2)
+    lenses = [p for p in catalogue.points.values() if p.stand_in or p.magnification]
+    lens = lenses[0]
+    other = next(p for p in lenses if p.asset != lens.asset)
     for name, shows, labels, shot, options in (
         ("image0.jpg", "FAC-N2", ["FAC-N2"], tilted, {"taken": taken, "location": True}),
         ("IMG_0980.jpg", "FAC-DESICCANT", ["FAC-DESICCANT"], None, {"taken": taken}),
-        ("sp8 objective.png", "SP8-OBJ", [], None, {"taken": taken}),
+        (f"{lens.id}.png", lens.id, [], None, {"taken": taken}),
         ("image0 (1).jpg", "FAC-CO2", [], None, {"taken": taken}),
         ("both gauges.tif", "FAC-N2", ["FAC-N2", "FAC-CO2"], None, {}),
-        ("axr lens.jpg", "SP8-OBJ", ["SP8-OBJ"], None, {"taken": taken, "sideways": True}),
+        (f"{other.id}.jpg", lens.id, [lens.id], None, {"taken": taken, "sideways": True}),
     ):
         picture = synthetic.render(
             catalogue, shows, labels=labels, shot=shot, size=(2016, 1512), seed=len(name)
@@ -107,13 +116,33 @@ def _demo(args: argparse.Namespace, catalogue: Catalogue) -> int:
     return 0
 
 
+def _app(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.app.launch import run
+
+    return run(args.port)
+
+
+def _restore(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.shared.snapshots import restore
+
+    version = restore(args.snapshot, args.folder)
+    print(f"restored version {version} to {args.folder}; choose that folder in the hub")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser."""
     parser = argparse.ArgumentParser(prog="ibifqa", description="IBIF QA Hub")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    photos = parser.add_subparsers(dest="group", required=True).add_parser(
-        "photos", help="inspection photos"
-    )
+    groups = parser.add_subparsers(dest="group", required=True)
+    app = groups.add_parser("app", help="open the hub on this computer")
+    app.add_argument("--port", type=int)
+    app.set_defaults(run=_app, catalogue=None)
+    restore = groups.add_parser("restore", help="rebuild a data folder from a snapshot")
+    restore.add_argument("snapshot", type=Path, help="folder of one snapshot")
+    restore.add_argument("folder", type=Path, help="an existing, empty folder")
+    restore.set_defaults(run=_restore, catalogue=None)
+    photos = groups.add_parser("photos", help="inspection photos")
     photos.add_argument("--points", type=Path, dest="catalogue", help="inspection-point YAML file")
     commands = photos.add_subparsers(dest="command", required=True)
     labels = commands.add_parser("labels", help="write a PDF of printed labels")
@@ -142,7 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         status: int = args.run(args, load_catalogue(args.catalogue))
-    except (ValueError, OSError, CatalogueError) as exc:
+    except (ValueError, OSError, CatalogueError, SharedError) as exc:
         print(f"ibifqa: {exc}", file=sys.stderr)
         return 2
     return status

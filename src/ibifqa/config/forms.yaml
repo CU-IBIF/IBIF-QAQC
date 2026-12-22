@@ -1,0 +1,36 @@
+# What each kind of task asks for: DRAFT, to be confirmed by the facility.
+#
+# inspections: rows offered on the Inspections table. "objectives" stands for
+#   the objectives of the task's instrument; other entries are inspection
+#   points (inspection_points.yaml), or plain words where no photo is needed.
+#   Points of other instruments are left out.
+# measurements: rows offered on the Measurements table, as metric: unit.
+#
+# plausible: values outside these are typing or unit errors and need a comment.
+#   They are NOT acceptance limits; those need approval (plan question 11).
+
+forms:
+  ENV: {inspections: [FAC-N2, FAC-CO2, FAC-DESICCANT, FAC-SUPPLIES]}
+  FAST: {inspections: [objectives, BPAE qualitative image, System status]}
+  PSF: {inspections: [objectives]}
+  OBJ: {inspections: [objectives, Support status]}
+  MONTH:
+    inspections: [objectives, Platform and stage]
+    measurements:
+      Laser power: mW
+      Grid scale error X: "%"
+      Grid scale error Y: "%"
+      Grid distortion: "%"
+      Position repeatability: µm
+  SUP:
+    inspections: [980-CO2, 980-COOLING, Chiller and compressor]
+    measurements: {Temperature setpoint: °C, Temperature readback: °C, CO2 setpoint: "%", CO2 readback: "%"}
+  CO2:
+    inspections: [980-CO2]
+    measurements: {CO2 setpoint: "%", CO2 readback: "%", CO2 independent reference: "%", Temperature readback: °C}
+
+plausible:
+  "%": [-100, 100]
+  °C: [0, 60]
+  mW: [0, 5000]
+  µm: [-10000, 10000]

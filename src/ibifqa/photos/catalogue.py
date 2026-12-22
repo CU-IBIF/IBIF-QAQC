@@ -13,7 +13,10 @@ import yaml
 FACILITY = "FAC"
 """Asset of points that belong to no instrument (gas, desiccant, supplies)."""
 
+OBJECTIVE_WORDS = frozenset({"obj", "objective", "objectives", "lens"})
+
 _POINT_ID = re.compile(r"^[A-Z0-9]+(-[A-Z0-9]+)+$")
+_OBJECTIVE_ID = re.compile(r"^(\d+(?:\.\d+)?x)(-[a-z0-9]+(\.[0-9]+)?)+$")
 
 
 class CatalogueError(ValueError):
@@ -37,6 +40,10 @@ class Point:
     asset: str
     name: str
     words: frozenset[str]
+    magnification: str | None = None
+    """Of a listed objective, e.g. ``63x``."""
+    stand_in: bool = False
+    """Whether this stands for the objectives of an instrument that has no list yet."""
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,20 @@ class Catalogue:
         """Return a readable name, e.g. ``Leica SP8: Objective front lens``."""
         point = self.points[point_id]
         return f"{self.assets[point.asset].name}: {point.name}"
+
+
+class _Loader(yaml.SafeLoader):
+    """Refuses a key given twice, which would silently drop an objective."""
+
+
+def _mapping(loader: _Loader, node: yaml.MappingNode) -> dict[Any, Any]:
+    keys = [loader.construct_object(key) for key, _ in node.value]
+    if twice := {str(key) for key in keys if keys.count(key) > 1}:
+        raise CatalogueError(f"listed twice: {', '.join(sorted(twice))}")
+    return loader.construct_mapping(node, deep=True)
+
+
+_Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
 
 
 def _words(entry: dict[str, Any], where: str) -> frozenset[str]:
@@ -71,6 +92,32 @@ def _entries(data: Any, key: str) -> dict[str, dict[str, Any]]:
     return section
 
 
+def _objectives(data: dict[str, Any], assets: dict[str, Asset]) -> list[Point]:
+    """Return a point per listed objective, and a stand-in per instrument without a list."""
+    section = data.get("objectives") or {}
+    if not isinstance(section, dict):
+        raise CatalogueError("objectives: list them under each instrument")
+    if unknown := [key for key in section if key not in assets or key == FACILITY]:
+        raise CatalogueError(f"objectives: unknown instrument {unknown[0]!r}")
+    points = []
+    for asset in assets:
+        listed = section.get(asset) or {}
+        if not isinstance(listed, dict):
+            raise CatalogueError(f"objectives.{asset}: write each as ID: name")
+        for key, name in listed.items():
+            match = _OBJECTIVE_ID.match(str(key))
+            if match is None:
+                raise CatalogueError(f"objectives.{asset}.{key}: write the ID like 63x-oil-1.40")
+            if not isinstance(name, str):
+                raise CatalogueError(f"objectives.{asset}.{key}: needs a name")
+            point_id = f"{asset}-{key.upper()}"
+            points.append(Point(point_id, asset, name, OBJECTIVE_WORDS, match[1]))
+        if not listed and asset != FACILITY:
+            name = "Objective (not listed yet)"
+            points.append(Point(f"{asset}-OBJ", asset, name, OBJECTIVE_WORDS, stand_in=True))
+    return points
+
+
 def parse_catalogue(text: str) -> Catalogue:
     """Read a catalogue from YAML text.
 
@@ -80,7 +127,7 @@ def parse_catalogue(text: str) -> Catalogue:
         If the file is malformed or a point names an unknown asset.
     """
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, _Loader)
     except yaml.YAMLError as exc:
         raise CatalogueError(f"not valid YAML: {exc}") from None
     assets = {
@@ -90,10 +137,14 @@ def parse_catalogue(text: str) -> Catalogue:
     points = {}
     for key, entry in _entries(data, "points").items():
         if not _POINT_ID.match(key):
-            raise CatalogueError(f"points.{key}: use capitals, digits and hyphens, e.g. SP8-OBJ")
+            raise CatalogueError(f"points.{key}: use capitals, digits and hyphens, e.g. FAC-N2")
         if entry.get("asset") not in assets:
             raise CatalogueError(f"points.{key}: unknown asset {entry.get('asset')!r}")
         points[key] = Point(key, entry["asset"], entry["name"], _words(entry, f"points.{key}"))
+    for point in _objectives(data, assets):
+        if point.id in points:
+            raise CatalogueError(f"points.{point.id}: this ID is made from the objectives")
+        points[point.id] = point
     return Catalogue(assets, points)
 
 

@@ -3,7 +3,17 @@
 # Assets come from the workbook's Instruments sheet. A point is one thing to
 # photograph; its ID is printed on the label and must not change once labels
 # are in use. "words" are looked for in file names (whole words, any case).
-# Objectives get one point per instrument until the objective IDs are known.
+#
+# Each objective gets its own point and label. List them under "objectives" by
+# the objective ID used in PSFWidget and MicrotubuleWidget, then the name to print:
+#
+#   objectives:
+#     SP8:
+#       63x-oil-1.40: HC PL APO 63x/1.40 oil
+#
+# gives the point SP8-63X-OIL-1.40. Add "-2" to the ID of a second, identical
+# one. An instrument without a list has one stand-in, e.g. SP8-OBJ, which
+# cannot be printed as a label.
 
 assets:
   FAC: {name: Facility, words: []}
@@ -23,15 +33,8 @@ points:
   FAC-CO2: {asset: FAC, name: CO2 supply gauge, words: [co2]}
   FAC-DESICCANT: {asset: FAC, name: Desiccant, words: [desiccant, dessicant, silica]}
   FAC-SUPPLIES: {asset: FAC, name: Supplies, words: [supplies, supply]}
-  980-OBJ: {asset: "980", name: Objective front lens, words: [obj, objective, objectives, lens]}
   980-CO2: {asset: "980", name: Incubation CO2 readback, words: [co2, incubation, incubator]}
   980-COOLING: {asset: "980", name: Cooling loop and chiller, words: [cooling, chiller, coolant]}
-  SD-OBJ: {asset: SD, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  AXR-OBJ: {asset: AXR, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  SP8-OBJ: {asset: SP8, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  710-OBJ: {asset: "710", name: Objective front lens, words: [obj, objective, objectives, lens]}
-  IXM-OBJ: {asset: IXM, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  THC-OBJ: {asset: THC, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  NWF-OBJ: {asset: NWF, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  TIRF-OBJ: {asset: TIRF, name: Objective front lens, words: [obj, objective, objectives, lens]}
-  AXIO-OBJ: {asset: AXIO, name: Objective front lens, words: [obj, objective, objectives, lens]}
+
+# None listed yet: waiting for the facility's list.
+objectives: {}
