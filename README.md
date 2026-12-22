@@ -49,6 +49,8 @@ Day to day:
   Deferred, or Not applicable. A note is needed only for a problem, for
   Not applicable, or if a check has nothing else to show.
 - **Readings** (power, grid, CO₂, laser). Fill in the task on **Forms**.
+- **Problems.** The outcome Problem opens an entry on **Problems**. Say there what
+  was done, plan a repeat if needed, and close it.
 - **Photos of objectives.** Photograph the top face first, then the barrel with
   its writing. The first pair goes on **Objectives** and lists the objective;
   later ones go through the **Photo inbox**.
@@ -62,7 +64,8 @@ image folder/
 
 Others use the same folder with **Use this data folder**. One person can change
 things at a time; everyone can look. To rebuild a lost data folder:
-`ibifqa restore SNAPSHOT NEW_EMPTY_FOLDER`.
+`ibifqa restore SNAPSHOT NEW_EMPTY_FOLDER`. If the Settings password is
+forgotten: `ibifqa reset-password DATA_FOLDER`.
 
 What each kind of task asks for is in
 [forms.yaml](src/ibifqa/config/forms.yaml). To change it or the inspection

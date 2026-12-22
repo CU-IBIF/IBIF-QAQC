@@ -1,7 +1,7 @@
 # Status of milestone M1
 
-As of 2026-12-22. M1 is **not finished**: "works" means built and covered by
-automated tests on made-up data, not validated.
+As of 2026-12-22. "Works" means built and covered by automated tests on
+made-up data, not validated.
 
 ## Works
 
@@ -18,17 +18,15 @@ automated tests on made-up data, not validated.
 | Image files: names proposed, filed by visit, hash and old name recorded, tasks marked as done | COL-05, COL-16, COL-17 |
 | Objectives listed from photos of barrel and top face, read offline | COL-13, COL-15 |
 | Photo inbox: suggestions, pairs of top face and barrel, confirmation, filing | COL-04, COL-10 to COL-12, COL-14 |
-
-## Still missing for M1
-
-| Part | Requirements |
-|---|---|
-| Pages for assets, materials, and meters, with expiry warnings and merging; primary objective and channel | AST-01, AST-03 to AST-06 |
-| Filling in objective, lot, and meter from the last approved setup | COL-02 |
-| Linking a repeat measurement to the original | COL-07 |
-| Pages for deviations and manufacturer service, with computed due dates (their rows can be imported, corrected, and exported) | DEV-01, SVC-01, SVC-02 |
-| Upgrading an older database: a newer one is refused, but there is no older one yet | REC-10 |
+| Registers of instruments and of references and meters, changed in one table; two entries merged | AST-01, AST-03, AST-06 |
+| Each reading linked to its reference or meter without typing, and marked if that is expired or pending | AST-04, AST-05, COL-02 |
+| Problems: opened by the outcome, closed with what was done; repeats under their own ID | DEV-01, COL-07 |
+| Service: next due from the last visit, or marked as worked out from a reported month | SVC-01, SVC-02 |
+| Records of an older hub upgraded after a copy is kept; a newer hub's records refused | REC-10 |
 | A password for Settings | SHR-10 |
+
+Everything planned for M1 is built. Its exit evidence is still open: a
+reconciliation of the live workbook, a restore, and one real week as a trial.
 
 ## Needs the facility
 
@@ -53,3 +51,9 @@ automated tests on made-up data, not validated.
   keeps the old name and the hash, which stays the same.
 - Gauges and desiccant have no text to identify them. Their photos need a word
   in the file name, or are chosen by hand.
+- A problem on Hold or Restricted cannot be ended yet: that needs an approver's
+  signature, which comes with M3.
+- What only the hub knows (primary objective, merged entries, service interval,
+  agreed date) is not in the exported workbook.
+- The Settings password prevents mistakes, not intent: whoever can write to the
+  data folder can get around it.

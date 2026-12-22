@@ -37,6 +37,25 @@ def read_tasks(path: Path, catalogue: Catalogue) -> list[DueTask]:
     return tasks
 
 
+def _reset_password(args: argparse.Namespace, _: Catalogue) -> int:
+    from ibifqa.services import people
+    from ibifqa.shared.folder import DataFolder
+    from ibifqa.shared.home import local_root
+    from ibifqa.shared.identity import Actor, account_name, computer_name
+    from ibifqa.shared.locks import Session
+
+    folder = DataFolder(args.folder, local_root())
+    session = Session(folder.home)
+    with folder.read() as reader:
+        if not people.has_password(reader):
+            print("The Settings page has no password.")
+            return 0
+        actor = people.me(reader) or Actor(account_name(), account_name(), computer_name())
+    folder.change(session, actor, "reset password", lambda w: people.set_password(w, ""))
+    print("The Settings password was removed. This is noted in the history.")
+    return 0
+
+
 def _with_data(catalogue: Catalogue, home: Path) -> Catalogue:
     """Return the catalogue with the objectives listed in a data folder."""
     from ibifqa.services.objectives import with_objectives
@@ -134,6 +153,9 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("snapshot", type=Path, help="folder of one snapshot")
     restore.add_argument("folder", type=Path, help="an existing, empty folder")
     restore.set_defaults(run=_restore, catalogue=None)
+    forget = groups.add_parser("reset-password", help="remove a forgotten Settings password")
+    forget.add_argument("folder", type=Path, help="the data folder")
+    forget.set_defaults(run=_reset_password, catalogue=None)
     photos = groups.add_parser("photos", help="inspection photos")
     photos.add_argument("--data", type=Path, help="data folder, for its list of objectives")
     photos.add_argument("--points", type=Path, dest="catalogue", help="inspection-point YAML file")

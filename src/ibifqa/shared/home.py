@@ -86,7 +86,7 @@ def move_home(current: DataFolder, target: Path, session: Session) -> DataFolder
         raise SharedError(f"{target} is not empty.")
     with session.maintenance():
         version, _ = current.local_copy()
-        names = ["evidence", "inbox", "config", "state/events"]
+        names = ["evidence", "inbox", "config", "state/events", "before-upgrade"]
         try:
             for name in ("db", "state", "evidence", "inbox", "config"):
                 (target / name).mkdir()

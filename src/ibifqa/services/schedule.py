@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from ibifqa.adapters.layout import BY_NAME, TASK_STATES
+from ibifqa.adapters.layout import BY_KIND, BY_NAME, TASK_STATES
+from ibifqa.adapters.workbook import EXTRA
 from ibifqa.store.records import Reader, Record, Writer
 
 DEFAULT_CAP = 240
@@ -153,11 +154,20 @@ def over_cap(reader: Reader, task: Record, new_due: date) -> str | None:
     )
 
 
+def _week_number(reader: Reader, day: date) -> Any:
+    """Return the programme's number of a week, which the exported budget sums by."""
+    for record in reader.all("week"):
+        start = record.data.get("start")
+        if start and _monday(date.fromisoformat(str(start)[:10])) == _monday(day):
+            return record.data.get("week")
+    return None
+
+
 def reschedule(writer: Writer, task: Record, new_due: date, reason: str) -> Record:
     """Move a task; its ID and original due date stay (SCH-05)."""
     if not is_open(task):
         raise RuleError(f"{task.id} is {task.data['status']} and cannot be moved.")
-    data = {**task.data, "due": new_due.isoformat()}
+    data = {**task.data, "due": new_due.isoformat(), "week": _week_number(writer, new_due)}
     data.setdefault("original_due", task.data["due"])
     return writer.put("task", task.id, data, base=task.revision, reason=_reason(reason))
 
@@ -187,7 +197,8 @@ def finish(
     """Mark a task as done (SCH-04).
 
     ``evidence`` says whether the task has what it needs; without it, or with a
-    problem, a note must say what happened.
+    problem, a note must say what happened. A problem opens a deviation, so that
+    nobody has to type it twice (DEV-01).
     """
     if task.data["status"] == "Done":
         raise RuleError(f"{task.id} is already done.")
@@ -206,9 +217,56 @@ def finish(
         "actual_min": minutes if minutes is not None else task.data.get("actual_min"),
         "problem": problem,
     }
+    if problem:
+        note = f"{_report(writer, task, completed, note).id}: {note}"
     if note:
-        data["evidence"] = f"PROBLEM: {note}" if problem else note
+        data["evidence"] = note
     return writer.put("task", task.id, data, base=task.revision, reason="done")
+
+
+def _report(writer: Writer, task: Record, day: date, text: str) -> Record:
+    start = f"DEV-{day.year}-"
+    numbers = [
+        int(r.id.removeprefix(start))
+        for r in writer.all("deviation")
+        if r.id.startswith(start) and r.id.removeprefix(start).isdigit()
+    ]
+    key = f"{start}{max(numbers, default=0) + 1:02d}"
+    data: dict[str, Any] = {c.key: None for c in BY_KIND["deviation"].columns}
+    data |= {
+        "id": key,
+        "detected": day.isoformat(),
+        "task": task.id,
+        "asset": task.data["asset"],
+        "trigger": text,
+        "disposition": "Open",
+    }
+    return writer.put("deviation", key, data, base=0)
+
+
+def repeat(writer: Writer, task: Record, new_due: date, reason: str) -> Record:
+    """Plan a finished task again under its own ID; the original stays as it is (COL-07)."""
+    if is_open(task):
+        raise RuleError(f"{task.id} is still open; finish it first.")
+    reason = _reason(reason)
+    first = str(task.data.get("repeat_of") or task.id)
+    taken = {t.id for t in writer.all("task")}
+    key = next(i for n in range(1, 1000) if (i := f"{first}R{n}") not in taken)
+    data = {
+        **{k: v for k, v in task.data.items() if k not in {"problem", EXTRA}},
+        "id": key,
+        "due": new_due.isoformat(),
+        "original_due": new_due.isoformat(),
+        "week": _week_number(writer, new_due),
+        "status": "Planned",
+        "actual_min": None,
+        "completed": None,
+        "evidence": None,
+        "repeat_of": first,
+        "repeat_reason": reason,
+        EXTRA: {"Repeat of": first, "Reason for repeat": reason},
+    }
+    return writer.put("task", key, data, base=0)
 
 
 def put_off(writer: Writer, task: Record, status: str, note: str = "") -> Record:

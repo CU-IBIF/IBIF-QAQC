@@ -34,7 +34,9 @@ STILL_WRITING_SECONDS = 120
 FAR_DAYS = 7
 """A date in a name this far from the file's own date is pointed out."""
 
-_TASK = re.compile(r"^([A-Z]+\d*-\d+)(?![A-Z0-9])", re.IGNORECASE)
+_TASK = re.compile(r"^([A-Z]+\d*-\d+(?:R\d+)?)(?![A-Z0-9])", re.IGNORECASE)
+"""A task ID; a repeat adds ``R1``, ``R2``, and so on."""
+
 _MODES = frozenset({"nsparc", "airyscan"})
 """Words that name an instrument and also a mode; they are kept in the note."""
 

@@ -12,7 +12,10 @@
 # lines:           readings with one row per laser line; the lines used last
 #                  time are filled in.
 # checks:          things looked at, with a short answer.
-# columns:         further columns the readings need.
+#
+# references: which entry of the Materials register each reading is made with, so
+#   that nobody has to type it. A reading made with an expired or pending one is
+#   marked.
 #
 # "PRE MAITAI" is used for PRE tasks of the MAITAI; "PRE" for all others.
 #
@@ -41,7 +44,6 @@ forms:
     evidence: true
     photos: [980-CO2]
     readings: {CO2 setpoint: "%", CO2 readback: "%", CO2 independent reference: "%", Temperature readback: °C}
-    columns: [meter, calibration_due]
   MFG: {evidence: true}
   PRE: {evidence: true}
   POST: {evidence: true}
@@ -50,6 +52,13 @@ forms:
     readings: {Chiller temperature: °C, Humidity: "%", Green power: as shown}
     checks: [Chiller level]
   POST MAITAI: *laser
+
+references:
+  Laser power: PWR-01
+  Grid scale error X: GRID-01
+  Grid scale error Y: GRID-01
+  CO2 independent reference: CO2-REF
+  CO2 as-found error: CO2-REF
 
 plausible:
   "%": [-100, 100]

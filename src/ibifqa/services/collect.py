@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from ibifqa.adapters.workbook import EXTRA, convert
 from ibifqa.photos.catalogue import Catalogue
 from ibifqa.photos.identify import DueTask, Suggestion
 from ibifqa.photos.inbox import Photo
+from ibifqa.services.registers import material_problem, same_instrument
 from ibifqa.services.schedule import RuleError, due, is_open
 from ibifqa.shared.folder import DataFolder
 from ibifqa.store.records import Reader, Record, Writer
@@ -29,6 +31,8 @@ class Forms:
 
     forms: dict[str, dict[str, Any]]
     plausible: dict[str, tuple[float, float]]
+    references: dict[str, str]
+    """The reference or meter each reading is made with."""
 
 
 def load_forms(path: Path | None = None) -> Forms:
@@ -37,7 +41,8 @@ def load_forms(path: Path | None = None) -> Forms:
     try:
         data = yaml.safe_load(source.read_text("utf-8"))
         limits = {str(u): (float(v[0]), float(v[1])) for u, v in data["plausible"].items()}
-        return Forms({str(k): dict(v) for k, v in data["forms"].items()}, limits)
+        used = {str(k): str(v) for k, v in (data.get("references") or {}).items()}
+        return Forms({str(k): dict(v) for k, v in data["forms"].items()}, limits, used)
     except (yaml.YAMLError, KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
         raise RuleError(f"The forms file cannot be used: {exc}") from None
 
@@ -73,7 +78,8 @@ def start_rows(reader: Reader, forms: Forms, task: Record) -> list[Row]:
     """Return the empty readings of a task; laser lines are those used last time."""
     asked = form(forms, task)
     rows: list[Row] = []
-    earlier = [m for m in reader.all("measurement") if m.data.get("asset") == task.data["asset"]]
+    assets = same_instrument(reader, str(task.data["asset"]))
+    earlier = [m for m in reader.all("measurement") if m.data.get("asset") in assets]
     for metric, unit in asked.get("lines", {}).items():
         same = [m for m in earlier if m.data.get("metric") == metric and m.data.get("channel")]
         last = max(same, key=lambda m: m.seq).data.get("task") if same else None
@@ -202,10 +208,34 @@ def save_rows(
             data[EXTRA] = {"Comment": row["comment"]}  # a column of its own on export
         data["task"] = task.id
         data["asset"] = data.get("asset") or task.data["asset"]
+        if kind == "measurement":
+            _name_reference(writer, data, forms)
         saved.append(writer.put(kind, f"{sheet.prefix}-{uuid.uuid4().hex[:10]}", data, base=0))
     if kind == "inspection":
         link_photos(writer, task.id)
     return saved
+
+
+def references_for(forms: Forms, rows: Sequence[Row]) -> list[str]:
+    """Return the references and meters that readings are made with."""
+    used = [r.get("meter") or forms.references.get(str(r.get("metric"))) for r in rows]
+    return [str(m) for m in dict.fromkeys(used) if m]
+
+
+def _name_reference(writer: Writer, data: Row, forms: Forms) -> None:
+    """Link a reading to its reference, and mark it if that was not valid (AST-04, AST-05)."""
+    data["meter"] = data.get("meter") or forms.references.get(str(data["metric"]))
+    if not data["meter"]:
+        return
+    record = writer.get("material", str(data["meter"]))
+    if record is not None:
+        data["meter_revision"] = record.revision
+        data["calibration_due"] = data.get("calibration_due") or record.data.get("due")
+    day = date.fromisoformat(str(data["date"])[:10]) if data.get("date") else date.today()
+    problem = material_problem(writer, str(data["meter"]), day)
+    if problem:
+        data["reference_problem"] = problem
+        data[EXTRA] = {**data.get(EXTRA, {}), "Reference not valid": problem}
 
 
 def _shared_fields(rows: Sequence[Row]) -> Row:

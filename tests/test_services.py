@@ -141,7 +141,7 @@ def test_done_needs_evidence_or_a_note(folder: DataFolder, change: Change) -> No
         assert schedule.finished(reader, date(2026, 12, 28)) == []
     assert (done.data["status"], done.data["completed"]) == ("Done", "2027-01-05")
     assert (done.data["actual_min"], done.data["problem"]) == (12, False)
-    assert (bad.data["evidence"], bad.data["actual_min"]) == ("PROBLEM: N2 low", None)
+    assert (bad.data["evidence"], bad.data["actual_min"]) == ("DEV-2027-01: N2 low", None)
     with pytest.raises(RuleError, match="already done"):
         change(lambda w: schedule.finish(w, done, DAY, 1))
 
