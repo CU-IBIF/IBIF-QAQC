@@ -1,4 +1,4 @@
-# Status of milestones M1 to M3
+# Status of milestones M1 to M5
 
 As of 2026-12-22. "Works" means built and covered by automated tests on
 made-up data, not validated.
@@ -40,18 +40,40 @@ made-up data, not validated.
 | Status board, and a dated page for microscope users | DEV-07, AST-07, NFR-13 |
 | From a task to its files, results, decisions, problems, and release, with the gaps | REC-05 |
 | Service visits: checks before and after found by themselves, results side by side, signed release; the checks move with a new date | SVC-03 to SVC-05, SCH-09 |
-| Cadence coverage, and the schedule of the next period within the weekly cap | SCH-07, SCH-08 |
+| Cadence coverage and changes; the schedule continued, or rebuilt around what is done | SCH-07, SCH-08 |
+| Tasks added by hand; a done service without a recorded visit is pointed out and can become a task | SCH-10 |
+| Limits entered and changed by users, in force once signed, with every change listed | CTL-04 |
 | Register of studies | STU-01 |
+| Weekly, monthly, instrument, and service visit reports as HTML and PDF; issued ones never change | REP-04, REP-06, REP-07, REC-12 |
+| Tables as CSV; charts as PNG that say what they show | REP-05 |
+| Comparison of two workbooks, or of one with the hub; a random sample for a reviewer | REP-03 |
+| Photos, reports, and images read again and compared with their hash; reminder after 30 days | REC-09 |
+| Installation check on a page or from the command line, accepted by signature; a race between computers | NFR-10 |
+| Package without Python, built and tried on Windows and Linux for every change | SHR-09 |
+| Response with five years of data and five sessions (below) | NFR-03 |
 
 Supported widget databases: PSFWidget version 2 and MicrotubuleWidget
 version 1. The tests read backups that both widgets wrote themselves, from
 simulated images or made-up values (`tools/widget_samples.py`).
 
-Everything planned for M1 to M3 is built. The evidence that ends each milestone
-is open: for M1 a reconciliation of the live workbook, a restore, and one real
-week as a trial; for M2 a real backup from the analysis workstation, checked
-against the widget; for M3 the fault scenarios with facility staff, from
-warning to signed release.
+Everything planned for M1 to M4 is built, except reading PowerWidget (ANA-12):
+it has no database yet, and plans one for its milestone M1 on 2027-01-22. Until
+then power is entered by hand; such values are kept apart as "Readings".
+
+**Response**, measured on one computer with four cores and a local disk: 15,483
+entries (260 weeks), five sessions at once, 166 pages and 30 saves. 95% of pages
+were ready within 2.3 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
+5 s). The network drive has not been measured; `tools/load_test.py` does it.
+
+### What ends each milestone
+
+| Milestone | Open evidence |
+|---|---|
+| M1 | Reconciliation of the live workbook, a restore, one real week as a trial |
+| M2 | A real backup from the analysis workstation, checked against the widget |
+| M3 | Fault scenarios with facility staff, from warning to signed release |
+| M4 | Signed installation check on each computer; HV-02, HV-07, HV-11, HV-12; [protocols](validation/PROTOCOLS.md) approved |
+| M5 | The [parallel run](validation/PARALLEL_RUN.md) itself, 29 March to 23 April 2027. Protocol, comparison, sample, and report template are ready |
 
 ## Needs the facility
 
@@ -59,11 +81,13 @@ warning to signed release.
   Objectives page. This also shows how well real engravings are read: so far
   only drawn ones were tested.
 - A look at `src/ibifqa/config/forms.yaml`: which tasks need readings, and which.
-- The analysis workstation set up as in [WORKSTATION.md](WORKSTATION.md), and the
-  answer to plan question 6.
+- The analysis workstation set up as in [WORKSTATION.md](WORKSTATION.md), and how
+  images get from each microscope to the network drive (plan question 6).
 - The names of the approvers, on the Settings page.
-- The limits that exist today, with their source (plan question 11). Until one is
-  signed, no result fails.
+- The limits that exist today, entered on **Registers** > **Limits** with their
+  source. Until one is signed, no result fails.
+- A decision whether to rebuild the schedule, and from which Monday.
+- Approval of the [validation protocols](validation/PROTOCOLS.md).
 - Later, before the parallel run: a test from two computers on the real network
   drive. Tests here use several processes on one computer, which does not show
   how that drive behaves.
@@ -93,8 +117,11 @@ warning to signed release.
 - The widgets analyse every image in the folders they watch. An image that is
   filed under a wrong task is analysed with the wrong profile at worst; the
   result still shows the image's name for checking.
-- The next schedule has no service visits and no validation work; their dates are
+- A new schedule has no service visits and no validation work; their dates are
   added by hand.
+- The Windows package is not signed, so Windows may warn about it.
+- The self-test cannot show how two computers share a drive; `ibifqa race` does.
+- Microscope images are checked but not copied into snapshots.
 - What only the hub knows (primary objective, merged entries, service interval,
   agreed date) is not in the exported workbook.
 - The Settings password prevents mistakes, not intent: whoever can write to the

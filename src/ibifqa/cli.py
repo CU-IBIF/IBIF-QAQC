@@ -130,7 +130,7 @@ def _demo(args: argparse.Namespace, catalogue: Catalogue) -> int:
 def _app(args: argparse.Namespace, _: Catalogue) -> int:
     from ibifqa.app.launch import run
 
-    return run(args.port)
+    return run(args.port, headless=args.no_browser)
 
 
 def _restore(args: argparse.Namespace, _: Catalogue) -> int:
@@ -228,6 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     groups = parser.add_subparsers(dest="group", required=True)
     app = groups.add_parser("app", help="open the hub on this computer")
     app.add_argument("--port", type=int)
+    app.add_argument("--no-browser", action="store_true", help="only serve the pages")
     app.set_defaults(run=_app, catalogue=None)
     restore = groups.add_parser("restore", help="rebuild a data folder from a snapshot")
     restore.add_argument("snapshot", type=Path, help="folder of one snapshot")

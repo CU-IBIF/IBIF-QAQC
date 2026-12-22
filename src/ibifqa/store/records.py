@@ -120,10 +120,16 @@ def _hash(previous: str, values: tuple[Any, ...]) -> str:
 
 
 class Reader:
-    """Read access to one version of the database."""
+    """Read access to one version of the database.
+
+    What was read is kept, because a page asks for the same records many times. The
+    data of a record must therefore never be changed in place.
+    """
 
     def __init__(self, connection: sqlite3.Connection) -> None:
         self._db = connection
+        self._kept: dict[str, list[Record]] = {}
+        self._sorted: dict[tuple[str, str], dict[Any, list[Record]]] = {}
 
     def get(self, kind: str, record_id: str) -> Record | None:
         """Return the latest revision of a record."""
@@ -136,12 +142,23 @@ class Reader:
 
     def all(self, kind: str) -> list[Record]:
         """Return the latest revision of every record of a kind, in the order first added."""
-        rows = self._db.execute(
-            f"SELECT {_COLUMNS}, hash FROM latest AS l WHERE kind = ? ORDER BY "
-            "(SELECT seq FROM revision WHERE kind = l.kind AND id = l.id AND revision = 1)",
-            (kind,),
-        )
-        return [_record(row) for row in rows]
+        if kind not in self._kept:
+            rows = self._db.execute(
+                f"SELECT {_COLUMNS}, hash FROM latest AS l WHERE kind = ? ORDER BY "
+                "(SELECT seq FROM revision WHERE kind = l.kind AND id = l.id AND revision = 1)",
+                (kind,),
+            )
+            self._kept[kind] = [_record(row) for row in rows]
+        return list(self._kept[kind])
+
+    def of(self, kind: str, field: str, value: str) -> list[Record]:
+        """Return the records of a kind whose field has a value, such as those of a task."""
+        if (kind, field) not in self._sorted:
+            index: dict[Any, list[Record]] = {}
+            for record in self.all(kind):
+                index.setdefault(record.data.get(field), []).append(record)
+            self._sorted[kind, field] = index
+        return list(self._sorted[kind, field].get(value, []))
 
     def history(self, kind: str | None = None, record_id: str | None = None) -> list[Record]:
         """Return revisions, oldest first: all, of a kind, or of one record."""
@@ -221,6 +238,8 @@ class Writer(Reader):
             f"VALUES ({', '.join('?' * 13)})",
             (*values, previous, _hash(previous, values)),
         )
+        self._kept.pop(kind, None)
+        self._sorted = {k: v for k, v in self._sorted.items() if k[0] != kind}
         found = self.get(kind, record_id)
         assert found is not None
         return found

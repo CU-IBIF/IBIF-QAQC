@@ -235,7 +235,7 @@ acceptance signed by the facility manager. Each fix brings a regression test.
 |---|---|---|
 | Plan, V&V plan, trace matrices | This repository, per release | Facility manager |
 | Automated test and requirement coverage reports | CI, attached to each release | – |
-| HV protocols and reports | `docs/validation/` (raw evidence on shared storage, with hashes) | Facility manager |
+| HV protocols and reports | [`docs/validation/`](validation/PROTOCOLS.md) (raw evidence on shared storage, with hashes) | Facility manager |
 | IQ/OQ record | From `selftest`, per computer and shared drive | Facility manager |
 | V&V summary and release decision | `docs/validation/`, per release | Facility manager |
 

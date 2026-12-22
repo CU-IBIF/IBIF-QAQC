@@ -12,16 +12,19 @@ together the operating protocol, the six-month workbook,
 each person's computer and shares one data folder on the network drive, with one
 person editing at a time.
 
-> **Status:** milestones M1 to M3 are built, for trying out only. Nothing is
+> **Status:** milestones M1 to M4 are built, for trying out only. Nothing is
 > validated. The workbook and the existing QC remain the official record until
 > the hub is validated (M6). See [what is still needed](docs/STATUS.md).
 
 | Document | Content |
 |---|---|
 | [Project plan](docs/PLAN.md) | Scope, user needs, requirements, architecture, milestones, risks, open questions |
+| [User manual](docs/USER_MANUAL.md) | Daily, weekly, and occasional work |
+| [Installing and looking after the hub](docs/INSTALL.md) | Installation check, updates, snapshots, recovery |
 | [Status](docs/STATUS.md) | What works, what is missing, and what was tested |
 | [Analysis workstation](docs/WORKSTATION.md) | Setting up the widgets away from the microscopes |
 | [V&V plan](docs/VV_PLAN.md) | Verification matrix, validation studies, acceptance criteria |
+| [Validation protocols](docs/validation/PROTOCOLS.md), [parallel run](docs/validation/PARALLEL_RUN.md) | How each study is done; drafts for approval |
 | [Source review](docs/SOURCE_REVIEW.md) | Inputs, their coverage, and findings |
 | [Trace matrices](docs/TRACE_MATRICES.md), [CSV](docs/traceability.csv) | Generated |
 
@@ -50,6 +53,7 @@ Use an empty test folder at first:
    different drive.
 4. Also there, name the approvers. Each sets a signing passphrase from their own
    Windows account. Baselines, limits, and releases need their signature.
+5. Press **Check this computer**, also on **Settings**.
 
 Day to day:
 
@@ -76,6 +80,10 @@ Day to day:
 - **Photos of objectives.** Photograph the top face first, then the barrel with
   its writing. The first pair goes on **Objectives** and lists the objective;
   later ones go through the **Photo inbox**.
+- **Limits.** Enter or change them on **Registers**; every change stays on record.
+- **Reports.** Weekly, monthly, instrument, and service reports as HTML and PDF.
+
+The [user manual](docs/USER_MANUAL.md) says more.
 
 ```
 image folder/
@@ -85,13 +93,12 @@ image folder/
 ```
 
 Others use the same folder with **Use this data folder**. One person can change
-things at a time; everyone can look. To rebuild a lost data folder:
-`ibifqa restore SNAPSHOT NEW_EMPTY_FOLDER`. If the Settings password is
-forgotten: `ibifqa reset-password DATA_FOLDER`.
+things at a time; everyone can look.
 
 What each kind of task asks for is in
 [forms.yaml](src/ibifqa/config/forms.yaml). How often each test is
-done is in [cadence.yaml](src/ibifqa/config/cadence.yaml). To change these or the inspection
+done starts from [cadence.yaml](src/ibifqa/config/cadence.yaml) and is changed on the
+Schedule page. To change these or the inspection
 points without changing the program, put a copy in the data folder's `config`
 folder.
 
@@ -118,10 +125,25 @@ the Photo inbox page.
 The list of inspection points is a draft. Only drawn barrels
 have been read so far, so real engravings need this check.
 
+## Other commands
+
+| Command | Does |
+|---|---|
+| `ibifqa selftest DRIVE_FOLDER --snapshots FOLDER --out FOLDER` | Checks the installation and writes a record |
+| `ibifqa race NEW_FOLDER --computers 2` | Saves from several computers at once, as a test |
+| `ibifqa compare WORKBOOK OTHER_OR_DATA_FOLDER --csv FILE` | Lists differences |
+| `ibifqa restore SNAPSHOT NEW_EMPTY_FOLDER` | Rebuilds a lost data folder |
+| `ibifqa reset-password DATA_FOLDER` | Removes a forgotten Settings password |
+
 ## Development
 
 `python -m pip install -e ".[dev]"`, then `pytest -n auto`, `mypy`, and
 `ruff check .`. After changing a need, requirement, risk, or study, run
 `python tools/traceability.py`; it reports gaps and regenerates the matrices.
+The Windows and Linux packages are built and tried by the Package workflow; to
+build one yourself, `pip install ".[package]"`, then
+`pyinstaller packaging/ibifqa.spec`. `tools/load_test.py` measures a drive with
+five years of made-up data. Fonts in reports: DejaVu
+([licence](src/ibifqa/fonts/LICENSE_DEJAVU.txt)).
 
 Licensed under the [MIT License](LICENSE).

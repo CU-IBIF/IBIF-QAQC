@@ -240,32 +240,25 @@ def finish_review(
 def chain(reader: Reader, forms: Forms, task: Record) -> tuple[list[str], list[str]]:
     """Return what hangs on a task, step by step, and the gaps in it (REC-05)."""
     steps, gaps = [f"Task {task.id}: {task.data['status']} {task.data.get('completed') or ''}"], []
-    files = [r for r in reader.all("image_file") if r.data.get("task") == task.id]
+    files = reader.of("image_file", "task", task.id)
     steps += [f"Image file {r.id}" for r in files]
-    steps += [
-        f"Photo of {r.data['point']}" for r in reader.all("photo") if r.data["task"] == task.id
-    ]
+    steps += [f"Photo of {r.data['point']}" for r in reader.of("photo", "task", task.id)]
     hashes = {r.data.get("sha256") for r in files}
-    for session in reader.all(SESSION):
-        if session.data["task"] != task.id:
-            continue
+    for session in reader.of(SESSION, "task", task.id):
         steps.append(f"{session.data['tool']} result of {session.data['file_name']}")
         if session.data["file_sha256"] not in hashes:
             gaps.append(f"the image {session.data['file_name']} of a result is not filed")
-    readings = [r for r in reader.all("measurement") if r.data.get("task") == task.id]
+    readings = reader.of("measurement", "task", task.id)
     steps += [f"{r.data['metric']} {r.data['value']} {r.data['unit']}" for r in readings]
     needs = form(forms, task).get("evidence") and task.data["status"] == "Done"
     if needs and not task.data.get("evidence") and not any(evidence(reader, task.id).values()):
         gaps.append("done without a file, photo, reading, or note")
-    for decision in reader.all("decision"):
-        if decision.data["task"] == task.id:
-            steps.append(
-                f"Reviewed by {decision.person} on {decision.at[:10]}: "
-                f"{decision.data['action'].lower()}. {decision.data['reason']}"
-            )
-    for deviation in reader.all("deviation"):
-        if deviation.data.get("task") != task.id:
-            continue
+    for decision in reader.of("decision", "task", task.id):
+        steps.append(
+            f"Reviewed by {decision.person} on {decision.at[:10]}: "
+            f"{decision.data['action'].lower()}. {decision.data['reason']}"
+        )
+    for deviation in reader.of("deviation", "task", task.id):
         steps.append(f"Problem {deviation.id}: {deviation.data.get('disposition')}")
         for again in str(deviation.data.get("repeat") or "").split("; "):
             if again and reader.get("task", again) is None:

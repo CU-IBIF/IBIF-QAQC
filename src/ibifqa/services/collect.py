@@ -95,14 +95,10 @@ def evidence(reader: Reader, task_id: str) -> dict[str, int]:
     """Count what a task has: image files, photos, and readings (SCH-03)."""
 
     def count(kind: str) -> int:
-        return sum(r.data.get("task") == task_id for r in reader.all(kind))
+        return len(reader.of(kind, "task", task_id))
 
     sheets = ("measurement", "psf", "intensity", "bpae")
-    typed = [
-        r
-        for r in reader.all("inspection")
-        if r.data.get("task") == task_id and not r.data.get("photo")
-    ]
+    typed = [r for r in reader.of("inspection", "task", task_id) if not r.data.get("photo")]
     return {
         "image files": count("image_file"),
         "photos": count("photo"),

@@ -579,3 +579,22 @@ def test_moving_the_data_folder(
         home.move_home(moved, shared.home, Session(new))
     with pytest.raises(SharedError, match="outside"):
         home.move_home(moved, new / "config", Session(new))
+
+
+@pytest.mark.req("NFR-03", "SHR-06")
+def test_what_was_read_is_not_kept_after_a_change(shared: DataFolder) -> None:
+    session = Session(shared.home)
+
+    def apply(w: Writer) -> None:
+        w.put("photo", "a", {"task": "Q1"}, base=0)
+        assert [r.id for r in w.all("photo")] == ["a"]
+        assert [r.id for r in w.of("photo", "task", "Q1")] == ["a"]
+        w.all("photo").clear()  # the list is the caller's own
+        w.put("photo", "b", {"task": "Q1"}, base=0)
+        w.put("photo", "a", {"task": "Q2"}, base=1, reason="x")
+        assert [r.id for r in w.all("photo")] == ["a", "b"]
+        assert [r.id for r in w.of("photo", "task", "Q1")] == ["b"]
+        assert w.of("photo", "task", "Q9") == []
+
+    shared.change(session, ANN, "x", apply)
+    session.stop()

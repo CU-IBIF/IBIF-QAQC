@@ -401,7 +401,7 @@ the move and the record, the page finds the file and offers to record it.
 | `ibifqa.adapters` | PSFWidget, MicrotubuleWidget, later PowerWidget (backup reader, command-line runner), workbook import and export |
 | `ibifqa.photos` | Inbox, reading barrel text, name and time matching |
 | `ibifqa.worker` | Local job process for imports and analyses |
-| `ibifqa.reports` | HTML, PDF, and XLSX output, built on PSFWidget's report blocks |
+| `ibifqa.reports` | What reports say, their charts, HTML and PDF, and issuing |
 | `ibifqa.app` | Streamlit pages only: input, display, and calls to services |
 
 ### 4.3 Pages
@@ -419,9 +419,10 @@ the move and the record, the page finds the file and offers to record it.
 | **Service** | Manager | Due dates, visits, before and after comparison |
 | **Status** | Everyone | Fit for use per instrument and mode, export |
 | **Registers** | Manager | Instruments, references and meters, limits, qualified methods, studies; two entries for one instrument merged |
-| **Schedule** | Manager | How each cadence is kept; schedule of the next period |
-| **Reports and data** | Manager, QA | Reports, search, export, audit trail |
-| **Maintenance** | Administrator | Data folder, people, lock history, snapshots, restore, versions, import |
+| **Schedule** | Manager | How each cadence is kept and changed; tasks added by hand; schedule continued or rebuilt |
+| **Reports** | Manager, QA | Weekly, monthly, instrument, and service reports: look, issue, find earlier ones |
+| **Data** | Manager, QA | Search, import, export, comparison, check of stored files, corrections, history |
+| **Settings** | Administrator | Folders, people, snapshots, installation check, analysis on this computer |
 
 ### 4.4 Data model (main records)
 
@@ -443,9 +444,9 @@ the move and the record, the page finds the file and offers to record it.
 
 ### 4.5 Technology baseline
 
-Python 3.12 or later (required by the widgets), Streamlit 1.54 or later (the
-minimum `rrdb` sets for security fixes; 1.69 is current on PyPI), Altair for
-charts, SQLite, openpyxl for the workbook, PyInstaller for the Windows
+Python 3.12 or later (required by the widgets), Streamlit 1.69 or later, Altair
+for charts and vl-convert to draw them for reports without a network, ReportLab
+for PDF, SQLite, openpyxl for the workbook, PyInstaller for the Windows
 download, and the pytest, ruff, and mypy setup of the widgets.
 
 SQLite is kept, rather than `rrdb`'s DuckDB, because its triggers can enforce
