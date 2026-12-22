@@ -66,6 +66,16 @@ def name_words(file_name: str) -> frozenset[str]:
     return frozenset(re.findall(r"[a-z0-9]+", _MACHINE_NAMES.sub(" ", stem).lower()))
 
 
+def magnifications(file_name: str) -> frozenset[str]:
+    """Return magnifications in a file name, e.g. ``63x`` from ``SP8_63X.png``.
+
+    Words such as "oil" are not used: they can describe residue on the lens.
+    """
+    stem = _MACHINE_NAMES.sub(" ", file_name.rsplit(".", 1)[0]).lower()
+    found = re.findall(r"(?<![\d.])(\d+(?:\.\d+)?)[ _]?[x×](?![a-z0-9])", stem)
+    return frozenset(f"{number}x" for number in found)
+
+
 def points_from_name(catalogue: Catalogue, file_name: str) -> tuple[str, ...]:
     """Return the points a file name can mean; one when it is plain.
 
@@ -73,12 +83,14 @@ def points_from_name(catalogue: Catalogue, file_name: str) -> tuple[str, ...]:
     possible). An item without an instrument means the facility's own, if it has one.
     """
     words = name_words(file_name)
-    upper = file_name.upper()
-    exact = [p for p in catalogue.points if re.search(rf"(?<![A-Z0-9]){p}(?![A-Z0-9])", upper)]
+    exact = _ids_in_name(catalogue, file_name)
     if exact:
-        return tuple(exact)
+        return exact
     assets = {a.id for a in catalogue.assets.values() if a.words & words}
-    items = [p for p in catalogue.points.values() if p.words & words]
+    zoom = magnifications(file_name)
+    items = [p for p in catalogue.points.values() if p.words & words or p.magnification in zoom]
+    # "sp8 63x objective": only the 63x ones, unless there is none.
+    items = [p for p in items if p.magnification in zoom] or items
 
     def ids(points: Collection[Point]) -> tuple[str, ...]:
         return tuple(p.id for p in points)
@@ -92,15 +104,35 @@ def points_from_name(catalogue: Catalogue, file_name: str) -> tuple[str, ...]:
     return ids([p for p in catalogue.points.values() if p.asset in assets])
 
 
+def _ids_in_name(catalogue: Catalogue, file_name: str) -> tuple[str, ...]:
+    """Return the points whose full ID is in a file name.
+
+    ``...-1.40-2`` also matches ``...-1.40``: it can be a second objective or a second copy.
+    """
+    upper = file_name.rsplit(".", 1)[0].upper()
+    return tuple(
+        p
+        for p in catalogue.points
+        if re.search(rf"(?<![A-Z0-9]){re.escape(p)}(?![A-Z0-9])", upper)
+    )
+
+
+def _other_magnification(point: Point, file_name: str) -> bool:
+    """Whether a file name gives a magnification that a listed objective does not have."""
+    return not point.stand_in and bool(magnifications(file_name) - {point.magnification})
+
+
 def _name_is_plain(catalogue: Catalogue, file_name: str, found: Sequence[str]) -> bool:
-    """Whether a name means one point without a contradicting instrument."""
+    """Whether a name means one point, with its instrument, and nothing contradicts it."""
     if len(found) != 1:
         return False
-    if found[0] in file_name.upper():
+    if _ids_in_name(catalogue, file_name):
         return True
+    point = catalogue.points[found[0]]
     words = name_words(file_name)
     named = {a.id for a in catalogue.assets.values() if a.words & words}
-    return named <= {catalogue.points[found[0]].asset}
+    right_asset = named == {point.asset} or (not named and point.asset == FACILITY)
+    return right_asset and not _other_magnification(point, file_name)
 
 
 def _task_for(point: str, photo: Photo, tasks: Sequence[DueTask]) -> tuple[str | None, str]:
@@ -147,6 +179,9 @@ def suggest(photo: Photo, catalogue: Catalogue, tasks: Sequence[DueTask] = ()) -
         if named and known[0] not in named:
             reasons.append("the file name says something else: " + ", ".join(named))
             possible = (known[0], *named)
+        elif _other_magnification(catalogue.points[known[0]], photo.name):
+            reasons.append("the file name gives another magnification")
+            possible = tuple(dict.fromkeys((known[0], *named)))
         else:
             point = known[0]
     elif named:

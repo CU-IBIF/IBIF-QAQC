@@ -44,6 +44,9 @@ ibifqa photos check FOLDER answers.csv  # compare with your own answers
 counts, which are safe to share. `--details` also names the files, for your own
 use. Do not add real photos to this repository.
 
+Each objective gets its own label. The objectives are not listed yet, so their
+labels cannot be printed; add them under `objectives` in the same file.
+
 The list of inspection points is a draft. Results on generated photos say
 nothing about recognising real objects by their appearance.
 

@@ -38,13 +38,18 @@ def read_tasks(path: Path, catalogue: Catalogue) -> list[DueTask]:
 
 
 def _labels(args: argparse.Namespace, catalogue: Catalogue) -> int:
-    wanted = args.points or list(catalogue.points)
+    waiting = [p.asset for p in catalogue.points.values() if p.stand_in]
+    wanted = args.points or [p.id for p in catalogue.points.values() if not p.stand_in]
     if unknown := [p for p in wanted if p not in catalogue.points]:
         raise ValueError(f"unknown inspection points: {', '.join(unknown)}")
+    if early := [p for p in wanted if catalogue.points[p].stand_in]:
+        raise ValueError(f"list the objectives before printing: {', '.join(early)}")
     if args.out.exists():
         raise ValueError(f"{args.out} exists; choose another name")
     pages = write_label_sheet(catalogue, wanted, args.out)
     print(f"wrote {len(wanted)} labels on {pages} page(s) to {args.out}; print at 100%")
+    if waiting and not args.points:
+        print(f"no objective labels yet for {', '.join(waiting)}: list their objectives first")
     return 0
 
 
@@ -90,13 +95,16 @@ def _demo(args: argparse.Namespace, catalogue: Catalogue) -> int:
         raise ValueError(f"{args.folder} is not empty")
     taken = datetime(2027, 1, 5, 9, 30)
     tilted = synthetic.Shot(tilt_deg=20, perspective=0.2, blur=2)
+    lenses = [p for p in catalogue.points.values() if p.stand_in or p.magnification]
+    lens = lenses[0]
+    other = next(p for p in lenses if p.asset != lens.asset)
     for name, shows, labels, shot, options in (
         ("image0.jpg", "FAC-N2", ["FAC-N2"], tilted, {"taken": taken, "location": True}),
         ("IMG_0980.jpg", "FAC-DESICCANT", ["FAC-DESICCANT"], None, {"taken": taken}),
-        ("sp8 objective.png", "SP8-OBJ", [], None, {"taken": taken}),
+        (f"{lens.id}.png", lens.id, [], None, {"taken": taken}),
         ("image0 (1).jpg", "FAC-CO2", [], None, {"taken": taken}),
         ("both gauges.tif", "FAC-N2", ["FAC-N2", "FAC-CO2"], None, {}),
-        ("axr lens.jpg", "SP8-OBJ", ["SP8-OBJ"], None, {"taken": taken, "sideways": True}),
+        (f"{other.id}.jpg", lens.id, [lens.id], None, {"taken": taken, "sideways": True}),
     ):
         picture = synthetic.render(
             catalogue, shows, labels=labels, shot=shot, size=(2016, 1512), seed=len(name)

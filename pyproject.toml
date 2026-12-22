@@ -54,7 +54,7 @@ src = ["src", "tests", "tools"]
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "N", "NPY", "RUF", "SIM", "PT", "D"]
 ignore = ["D105", "D107"]
-allowed-confusables = ["–"]
+allowed-confusables = ["–", "×"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
