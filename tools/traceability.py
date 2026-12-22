@@ -61,7 +61,9 @@ def load() -> tuple[dict[str, dict[str, list[str]]], list[str]]:
         "risks": keyed(rows("PLAN.md", r"^RK-\d{2}$", 5), errors),
         "studies": keyed(rows("VV_PLAN.md", r"^HV-\d{2}$", 6), errors),
         "sources": keyed(rows("SOURCE_REVIEW.md", r"^SRC-\d{2}$", 4), errors),
-        "milestones": {c[0].strip("*").split()[0]: c[1:] for c in rows("PLAN.md", r"^\*\*M\d ", 4)},
+        "milestones": {
+            c[0].strip("*").split()[0]: c[1:] for c in rows("PLAN.md", r"^\*\*M\d ", 4)
+        },
         "verify": {},
     }
     for ids, methods, activities in rows("VV_PLAN.md", r"^[A-Z]{3}-\d{2}(, |$)", 3):
@@ -106,7 +108,9 @@ def load() -> tuple[dict[str, dict[str, list[str]]], list[str]]:
         for key, cells in data[kind].items():
             if not split(cells[-1]):
                 errors.append(f"{key}: no requirement")
-            errors += [f"{key}: unknown requirement {r}" for r in split(cells[-1]) if r not in reqs]
+            errors += [
+                f"{key}: unknown requirement {r}" for r in split(cells[-1]) if r not in reqs
+            ]
     for key, (_, _, impact, controls) in data["risks"].items():
         covered = any("V" in split(data["verify"].get(r, [""])[0]) for r in split(controls))
         if impact == "H" and not covered:
@@ -119,7 +123,17 @@ def to_csv(data: dict[str, dict[str, list[str]]]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(
-        "id priority milestone requirement needs sources risks methods activities".split()
+        [
+            "id",
+            "priority",
+            "milestone",
+            "requirement",
+            "needs",
+            "sources",
+            "risks",
+            "methods",
+            "activities",
+        ]
     )
     for rid, (text, priority, milestone, needs) in data["reqs"].items():
         linked = [

@@ -64,7 +64,7 @@ widgets, so a coverage-by-requirement report comes from the test run.
 | **SYN-FAULT** | Result series with injected shift, drift, missing data, expired meter, and changed lot | Generated |
 | **REF-WB** | The facility's live workbook | Shared storage, SHA-256 in the test record |
 | **REF-DB** | Real backups from acquisition PCs, at least 30 sessions | Shared storage, SHA-256 in the test record |
-| **REF-PH** | Real inspection photos as received by e-mail, with the correct asset and item listed by staff; at least 100 for HV-12, not used for tuning | Shared storage, SHA-256 in the test record |
+| **REF-PH** | Real inspection photos as received by e-mail, with the correct asset and item listed by staff; at least 100 for HV-12, not used for tuning. They stay at the facility: only counts are reported to development | Shared storage, SHA-256 in the test record |
 
 ---
 
@@ -95,7 +95,7 @@ later than the requirement's own.
 | COL-04 | I, S | Photo from file, camera, and inbox; stored hash equals source; reference shown |
 | COL-10, COL-14 | U, I | Repeated and unusual names, three formats, stored bytes unchanged; duplicate, missing time, reduced photo; location absent from pages and exports |
 | COL-11, COL-12 | U, I, V | Generated photos with code tilted, small, blurred, or absent, or two codes; conflicting name and code; nothing filed without confirmation; HV-12 |
-| COL-13 | I, V | Known photo set; unknown object stays unidentified; no network access during comparison; HV-12 |
+| COL-13 | I, V | Known photo set; unknown object stays unidentified; no network access during comparison or training; HV-12 |
 | COL-15 | I, S | Printed label read back from a photo |
 | COL-05 | I | Registration of a large file without copying; moved and changed file detected |
 | COL-06 | U, I | Timer and manual entry; weekly sums |

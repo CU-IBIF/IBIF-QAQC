@@ -1,6 +1,6 @@
 # IBIF QA Hub: Project Plan
 
-**Status:** Draft v0.3, for facility review (v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
+**Status:** Draft v0.4, for facility review (v0.4: photos as PNG or TIFF, training only offline, photo inbox started; v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
 **Date:** 2026-12-22
 **Working name:** IBIF QA Hub ("the hub"); Python package `ibifqa`
 **Companion documents:** [V&V Plan](VV_PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Trace matrices](TRACE_MATRICES.md) (generated) · [traceability.csv](traceability.csv) (generated)
@@ -145,10 +145,10 @@ corrections add a revision and the original stays readable.
 | COL-07 | A repeat measurement shall link to the original with a reason; the original shall stay visible. | M | M1 | UN-10, UN-06 |
 | COL-08 | The CO₂ form shall record setpoint, readback, independent reference value, reference ID and calibration due, temperature, and compute the as-found error in percentage points. | M | M1 | UN-02, UN-08 |
 | COL-09 | A started form shall be kept as a draft on that computer through a page reload, a lost network drive, or a closed program. | M | M1 | UN-02, UN-17 |
-| COL-10 | Photos shall be accepted under **any file name**, including repeated names such as `image0.jpg`, in JPEG, PNG, and HEIC; the received file shall be stored unchanged and shown by task, asset, and item, with its received name kept. | M | M1 | UN-02, UN-09 |
+| COL-10 | Photos shall be accepted under **any file name**, including repeated names such as `image0.jpg`, in PNG, TIFF, and JPEG; the received file shall be stored unchanged and shown by task, asset, and item, with its received name kept. | M | M1 | UN-02, UN-09 |
 | COL-11 | For each photo in the inbox the system shall **suggest** the asset, item, and task, with the reason, from a printed code in the picture, words in the file name, and the time taken against due tasks. | M | M1 | UN-02 |
 | COL-12 | A photo shall be filed only after a person confirms or corrects the suggestion; several photos can be confirmed on one page. Photos without a confident suggestion shall be listed as unidentified, never guessed. | M | M1 | UN-02, UN-09 |
-| COL-13 | The system shall suggest the item by visual comparison with the reference photos and earlier confirmed photos when no code is found, computed on the user's computer without sending photos elsewhere. | S | M4 | UN-02 |
+| COL-13 | The system shall suggest the item by visual comparison with the reference photos and earlier confirmed photos when no code is found. Comparison **and any training** shall run offline on the facility's computers, with photos and anything learned from them kept in the shared data folder and never sent elsewhere. | S | M4 | UN-02 |
 | COL-14 | The system shall warn when a photo is a duplicate of one already filed, has no time taken, or appears reduced in size, and shall leave any location stored in a photo out of pages, reports, and exports. | S | M1 | UN-02, UN-09 |
 | COL-15 | The system shall print labels with a code for each asset and inspection item. | M | M1 | UN-02, UN-08 |
 
@@ -337,6 +337,11 @@ in this order, for:
 A person confirms every suggestion (COL-12). The label is the recommended
 route; the rest is there for photos taken without one.
 
+**Real photos stay at the facility.** Development uses generated photos only.
+`ibifqa photos check` compares the suggestions with the facility's own answers
+on a facility computer and prints only counts, which are enough to improve the
+rules. Training for step 4 is a local command as well.
+
 **Labels need no training.** The code itself names the asset and item, so it
 works from the first photo. As a side benefit, each confirmed photo becomes a
 correctly named example for the visual comparison in step 4.
@@ -493,6 +498,8 @@ Consequences for this plan:
 | How do phone photos arrive? | By e-mail, then saved; names must be flexible, and automatic identification may be key | COL-04, COL-10 to COL-15, NFR-02, D-12 |
 | May printed labels be placed at gauges, desiccant columns, objective positions, and instruments? | Yes | COL-11, COL-15, D-12 |
 | How are photos sent? | At full resolution, with metadata | COL-11 can use the time taken; COL-14 stays as a check |
+| Which photo formats? | PNG or TIFF exports, not HEIC | COL-10 |
+| Where may training on photos happen? | Offline at the facility; no real photos are uploaded to development | COL-13, D-12 |
 | May `rrdb`'s shared-use code be reused under MIT? | Yes | D-09 |
 
 ### 8.2 Open
@@ -501,8 +508,9 @@ Question numbers are kept when others are answered.
 
 **Before M1**
 
-14. **Sample photos:** 20 to 50 existing inspection photos, as they arrive by
-    e-mail, to test names, formats, and metadata.
+14. **Photo check:** run `ibifqa photos check` on 20 to 50 inspection photos at
+    the facility and send only the printed counts. It shows whether exported
+    PNG and TIFF files keep the time taken.
 
 **Before M2**
 
@@ -559,7 +567,7 @@ Project risks:
 | Risk | Response |
 |---|---|
 | No widget has been released or validated; MicrotubuleWidget pins PSFWidget to one commit; PowerWidget has no database yet | The hub pins exact commits, moves to releases when they exist, and labels unqualified results (CTL-07); manual power entry until PowerWidget is ready (ANA-12) |
-| A photo arrives reduced or without its time by mistake, or as HEIC, whose decoder needs a licence check (NFR-12) | COL-14 warns; test with real samples in M1 (question 14) |
+| Exporting to PNG or TIFF drops the time taken, or a photo arrives reduced | COL-14 warns; a label still identifies the photo; checked at the facility in M1 (question 14) |
 | The network drive does not lock or rename files reliably | The self-test and the two-computer race test run on the real drive in M1, before records depend on it |
 | Facility time is taken by service visits and widget validation | Milestones have no penalty for slipping; the workbook remains valid until M6 |
 | Scope grows towards a general laboratory system | §1.2; changes go through the requirements table |

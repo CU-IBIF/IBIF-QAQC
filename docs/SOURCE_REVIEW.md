@@ -57,7 +57,7 @@ every requirement named here exists.
 | SRC-23 | PowerWidget | Laser power per session with an audited database (planned); wants a common QA overview | ANA-12, AST-02, DEV-07 |
 | SRC-24 | `rrdb` shared use (SU-1 to SU-22) | Local program, shared folder, edit and maintenance locks, takeover, local copies, snapshots | SHR-01, SHR-02, SHR-03, SHR-04, SHR-05, SHR-07, SHR-08, SHR-09, REC-08 |
 | SRC-25 | Facility answers, 2026-12-22 | No server; a manager approves, no user system; MIT | SHR-01, SHR-06, REC-03, REC-11, REC-12, NFR-12 |
-| SRC-26 | Facility answers, 2026-12-22, second set | Folders set at runtime; personal logins; director as stand-in; photos by e-mail at full resolution with metadata, flexible names, and identification; printed labels allowed | SHR-10, REC-11, REC-12, COL-10, COL-11, COL-12, COL-13, COL-14, COL-15, NFR-02 |
+| SRC-26 | Facility answers, 2026-12-22, second set | Folders set at runtime; personal logins; director as stand-in; photos by e-mail at full resolution with metadata as PNG or TIFF, flexible names, and identification; printed labels allowed; training only offline, no real photos given to development | SHR-10, REC-11, REC-12, COL-10, COL-11, COL-12, COL-13, COL-14, COL-15, NFR-02 |
 
 ---
 
