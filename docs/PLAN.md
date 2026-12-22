@@ -97,6 +97,7 @@ least one validation study ([VV_PLAN §4](VV_PLAN.md#4-validation-studies)).
 | UN-15 | **Track the validation** of the methods and of the tool itself, so it is clear which results may support decisions. | Facility manager, reviewer |
 | UN-16 | Run the tool with **little maintenance and no server**, without disturbing acquisition, with approvals limited to the manager and the director. | Tool administrator, facility manager |
 | UN-17 | **Use it from several computers at once** without overwriting each other's work, and know who is changing what. | All staff |
+| UN-18 | **Analyse away from the microscopes.** Images are taken at the microscope and analysed on a separate workstation, so that QA analysis never keeps users from an instrument, and nothing gets lost between the two. | Microscope user, operator, facility manager |
 
 ---
 
@@ -158,25 +159,26 @@ corrections add a revision and the original stays readable.
 
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
-| ANA-01 | The system shall read PSFWidget and MicrotubuleWidget results **read-only** from the verified database backups that each acquisition PC writes to shared storage, checking their recorded SHA-256. | M | M2 | UN-03, UN-11 |
+| ANA-01 | The system shall read PSFWidget and MicrotubuleWidget results **read-only** from the verified database backups that each analysis workstation writes to shared storage, checking their recorded SHA-256. | M | M2 | UN-03, UN-11 |
 | ANA-02 | Imported results shall keep the widget's session UUID, file hash, software version, profile hash, settings, accepted and rejected counts, status, and warnings; importing the same backup again shall add nothing. | M | M2 | UN-03, UN-09 |
 | ANA-03 | The system shall never change a widget value; hub values shall be equal to the widget's stored values, with units shown. | M | M2 | UN-03, UN-05 |
 | ANA-04 | The system shall propose the task each imported session belongs to (asset, date, test) and let the operator confirm or change it; unmatched sessions shall be listed. | M | M2 | UN-03, UN-01 |
-| ANA-05 | The system shall start a PSFWidget or MicrotubuleWidget analysis of a registered file as a background job on the user's computer, through the widget's command line and with the approved profile, and show its progress, log, and exit status. | S | M2 | UN-03 |
+| ANA-05 | The system shall start PSFWidget or MicrotubuleWidget on the analysis workstation as a background job, through the widget's command line and its automation configuration, so that it works on all new filed images, and show whether it runs, its log, and how it ended. | S | M3 | UN-03, UN-18 |
 | ANA-06 | The system shall index the sensitivity check (median integrated bead intensity, CV, background) from PSFWidget sessions and shall not trend together results that differ in objective, channel, acquisition settings, bead lot, or metric type. | M | M2 | UN-04, UN-05 |
 | ANA-07 | The system shall show paired SR and non-SR results with their ratios, each labelled with its definition and direction (workbook: SR / non-SR; MicrotubuleWidget improvement factor: confocal / SR). | M | M2 | UN-04, UN-05 |
 | ANA-08 | Every metric shall have a versioned definition (name, unit, formula, source tool, caveats); a changed definition shall start a new series. | M | M2 | UN-05, UN-09 |
 | ANA-09 | The system shall compute derived values of hub-recorded measurements (power relative to baseline, grid scale error by axis, CO₂ error) from the stored readings, and store the formula version. | M | M3 | UN-04 |
-| ANA-10 | The system shall show when each acquisition PC last delivered results, the widgets' `STATUS.json` state, and flag a PC that is late. | S | M2 | UN-03, UN-16 |
+| ANA-10 | The system shall show when each analysis workstation last delivered results, the widgets' `STATUS.json` state, and flag one that is late. | S | M2 | UN-03, UN-16 |
 | ANA-11 | The system shall link to the widget report (HTML or PDF) of each session, and show the hash check of a signed report. | S | M2 | UN-09, UN-14 |
 | ANA-12 | The system shall read PowerWidget results in the same way once PowerWidget has a database; until then power readings are entered by hand, and both kinds shall be told apart. | S | M4 | UN-03, UN-04 |
+| ANA-13 | The system shall list the filed bead and BPAE images that have no result yet, with their folder and the day they were filed, until their task has one. | M | M3 | UN-18, UN-03 |
 
 ### 3.5 Baselines and control (CTL)
 
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
 | CTL-01 | The system shall show a Levey-Jennings chart per metric and configuration (asset, objective, mode, channel, preset, reference lot), with mean, ±1/2/3 SD, approved specification limits, and events. | M | M3 | UN-04 |
-| CTL-02 | For widget metrics the system shall show the control state evaluated by the widgets' engine; for hub-recorded metrics it shall use the same PSFWidget engine and Westgard rules. | M | M3 | UN-04, UN-05 |
+| CTL-02 | The system shall judge every series by PSFWidget's Westgard rules, carried over from its code at a recorded commit and tested to give the same baseline and the same answers. | M | M3 | UN-04, UN-05 |
 | CTL-03 | The system shall create a baseline from selected independent sessions (20 by default), record exclusions with reasons, and keep it **Provisional** until a named approver freezes it. | M | M3 | UN-05 |
 | CTL-04 | Statistical limits and specification limits shall be separate; specification limits shall need an approver, a source, and an effective date, and none shall ship by default. | M | M3 | UN-05 |
 | CTL-05 | Re-baselining shall need a documented reason and a bridging record, and shall keep the earlier baseline. | M | M3 | UN-05, UN-10 |
@@ -269,7 +271,7 @@ Numbers marked † are proposals to be approved at M0.
 | NFR-02 | **Photo identification:** on photos of listed objectives whose barrel text is legible, the first suggestion shall be right for at least 95%†; a suggestion shown as confident shall be wrong for at most 1%†. | S | M4 | UN-02 |
 | NFR-03 | **Response:** with 5 years of data on the network drive, pages shall load in 3 seconds or less† and a save shall finish in 5 seconds or less† (95th percentile), with 5 sessions open†. | S | M4 | UN-02, UN-17 |
 | NFR-04 | **No lost records:** no combination of simultaneous use, lost connection, or closed program shall lose or alter a record that was shown as saved. | M | M1 | UN-17, UN-11 |
-| NFR-05 | **Isolation:** analysis and import jobs shall run in a separate process on the user's computer, so that a page reload or a failed job does not affect the hub or acquisition PCs. | M | M2 | UN-16 |
+| NFR-05 | **Isolation:** analysis and import jobs shall run in a separate process on the user's computer, so that a page reload or a failed job does not affect the hub or other computers. | M | M2 | UN-16 |
 | NFR-06 | **Failure handling:** a corrupt backup, unreachable share, or failed analysis shall be reported with its cause, shall not stop other jobs, and shall never appear as a pass. | M | M2 | UN-05, UN-16 |
 | NFR-07 | **Recovery:** after loss of the data folder, records shall be restorable to the last snapshot (at most one day of editing lost†) within one working day†. | M | M4 | UN-11 |
 | NFR-08 | **Configuration:** assets, cadences, forms, metrics, and the people list shall be data or versioned files, changeable without code changes; the version in force shall be recorded with each result. | M | M1 | UN-16, UN-09 |
@@ -278,6 +280,7 @@ Numbers marked † are proposals to be approved at M0.
 | NFR-11 | **Maintainability:** business rules shall be in a package with no Streamlit import, typed, with at least 85% line coverage. | S | M1 | UN-16 |
 | NFR-12 | **Licensing:** dependencies shall be compatible with the MIT licence of this repository. | M | M0 | UN-16 |
 | NFR-13 | **Accessibility:** status shall never be shown by colour alone. | S | M3 | UN-13 |
+| NFR-14 | **Free microscopes:** the microscopes' computers shall only have to take and save images. An analysis shall start only on a computer that was set up as an analysis workstation, and the hub shall need no installation on a microscope's computer. | M | M3 | UN-18, UN-16 |
 
 ---
 
@@ -286,23 +289,44 @@ Numbers marked † are proposals to be approved at M0.
 ### 4.1 Overview
 
 ```
- ACQUISITION PCs                                NETWORK DRIVE
- ┌────────────────────────────┐   files,        ┌──────────────────────────────────────┐
- │ widgets, each with a local │   backups,      │ raw images                           │
- │ database (SQLite)          │ ──reports─────► │ widget backups (.sha256), reports    │
+ MICROSCOPE COMPUTERS                           NETWORK DRIVE
+ ┌────────────────────────────┐                 ┌──────────────────────────────────────┐
+ │ take and save images;      │ ───images─────► │ IMAGE FOLDER                         │
+ │ no hub, no widget runs     │                 │   new files, then 980/, SP8/, …      │
  └────────────────────────────┘                 │                                      │
-                                                │ HUB DATA FOLDER                      │
+ ANALYSIS WORKSTATION                           │                                      │
+ ┌────────────────────────────┐ ◄──filed images │                                      │
+ │ widgets, each with a local │                 │ RESULTS                              │
+ │ database (SQLite); hub     │ ──backups,────► │   widget backups (.sha256), reports  │
+ │ with "Analyse new images"  │   reports       │                                      │
+ └────────────────────────────┘                 │ HUB DATA FOLDER                      │
  STAFF COMPUTERS (any number)                   │   hub database (published file)      │
  ┌────────────────────────────┐   copy, read    │   inbox/     photos from e-mail      │
-                                                │   evidence/  photos, by hash         │
- │ hub: Streamlit, 127.0.0.1  │ ◄────────────── │   config/    cadences, people, forms │
- │   local copy of database   │                 │   sessions, edit lock, history       │
- │   drafts                   │ ──────────────► │                                      │
- │   job process (widgets)    │   publish, only └──────────────────────────────────────┘
+ │ hub: Streamlit, 127.0.0.1  │ ◄────────────── │   evidence/  photos, by hash         │
+ │   local copy of database   │                 │   config/    cadences, people, forms │
+ │   drafts                   │ ──────────────► │   sessions, edit lock, history       │
+ │                            │   publish, only └──────────────────────────────────────┘
  └────────────────────────────┘   with the lock       │ snapshots
                                                       ▼
                                                  A DIFFERENT DRIVE
 ```
+
+**From the microscope to the result.** Analysis never takes time at a
+microscope:
+
+| Step | Where | What happens | Who |
+|---|---|---|---|
+| 1 Take | Microscope | Save the image in the image folder, with a name that starts with the task ID. Leave. | Operator |
+| 2 File | Any staff computer | **Image files** proposes the full name, files the image, and finishes the task. It now waits for analysis (ANA-13). | Operator |
+| 3 Analyse | Analysis workstation | **Results** > **Analyse new images**, or the widget's own schedule. The widgets watch only the folders of filed images. | Operator, or nobody |
+| 4 Confirm | Any staff computer | **Results** shows the new values with their task, found by the image's hash. | Operator |
+| 5 Review | Any staff computer | **Review** lists what needs a decision. | Reviewer |
+
+If the image folder cannot be reached from a microscope, the image is copied
+there after the session; step 2 does not change. The widgets watch the filed
+folders and not the top of the image folder, because a file there still
+changes its name. Which widgets a computer runs is kept on that computer, so
+no other one offers to start them.
 
 **How a change is saved.** The shared folder holds numbered versions of the
 database. (1) Take the edit lock, or already hold it. (2) Copy the newest
@@ -388,13 +412,13 @@ the move and the record, the page finds the file and offers to record it.
 | **Forms** | Operator | Readings of the few tasks that have some |
 | **Photo inbox** | Operator | New photos with suggestions, confirm or correct, unidentified photos |
 | **Objectives** | Operator, manager | List per microscope with reference photos; add one from its photos |
-| **Results** | Operator, reviewer | New widget sessions with their proposed task, late PCs; history by comparable series; widget reports; SR and non-SR pairs |
-| **Trends** | Manager | Levey-Jennings charts, baselines, events |
-| **Weekly review** | Reviewer | Queue, missing evidence, sign the review |
+| **Results** | Operator, reviewer | Images waiting for analysis; start of an analysis, on the workstation only; new widget sessions with their proposed task; Levey-Jennings charts with baselines and service visits; widget reports; SR and non-SR pairs |
+| **Review** | Reviewer | Warnings and failures to decide on, open problems, overdue tasks, missing links; one button when done |
 | **Problems** | Operator, manager | Deviations: opened by the outcome Problem, state changes, repeats, release |
 | **Service** | Manager | Due dates, visits, before and after comparison |
-| **Status board** | Everyone | Fit for use per instrument and mode, export |
-| **Registers** | Manager | Instruments, references and meters; two entries for one instrument merged |
+| **Status** | Everyone | Fit for use per instrument and mode, export |
+| **Registers** | Manager | Instruments, references and meters, limits, qualified methods, studies; two entries for one instrument merged |
+| **Schedule** | Manager | How each cadence is kept; schedule of the next period |
 | **Reports and data** | Manager, QA | Reports, search, export, audit trail |
 | **Maintenance** | Administrator | Data folder, people, lock history, snapshots, restore, versions, import |
 
@@ -454,7 +478,7 @@ windows already in the schedule, and are proposals until M0 is signed.
 |---|---|---|---|
 | **M0 Plan baseline** | 8 Jan 2027 (week 5) | Needs, requirements, V&V plan, remaining "before M1" questions in §8, page mock-ups reviewed | Plan approved by the facility manager; trace check passes |
 | **M1 Records core** | 22 Jan 2027 (week 7) | Shared folder and locking, workbook import and export, Today, forms, image files, photo inbox, objectives, registers, deviation and service registers, audit, snapshots | Live workbook reconciled (HV-01 part 1); restore into a new folder works; one real week entered as a trial |
-| **M2 Widget integration** | 5 Feb 2027 (week 9) | Results inbox, both widget adapters, analysis jobs, search | Real backup from at least one acquisition PC imported; hub values equal widget values; a corrupt backup is refused |
+| **M2 Widget integration** | 5 Feb 2027 (week 9) | Results inbox, both widget adapters, analysis jobs, search | Real backup from the analysis workstation imported; hub values equal widget values; a corrupt backup is refused |
 | **M3 Control and decisions** | 5 Mar 2027 (week 13) | Charts, baselines, limits, weekly review, deviations, release, service visits, status board, schedule generator | Fault scenarios run from warning to signed release; February Zeiss visit entered as a worked example, if it took place |
 | **M4 Ready for parallel run** | 26 Mar 2027 (week 16) | Reports, workbook comparison, Windows package, self-test, manuals | IQ/OQ record signed; HV-11 (shared use, including the lock race test from two computers on the real drive), HV-12 (photos), and HV-07 (restore) passed; HV protocols approved; no open Critical or Major anomaly |
 | **M5 Parallel run** | 29 Mar to 23 Apr 2027 (weeks 17–20) | Hub and workbook side by side for 4 weeks, next to the PSFWidget parallel run already planned for these weeks | HV-03 report: every difference explained |
@@ -501,6 +525,7 @@ Consequences for this plan:
 | D-11 | **Forms can be filled in while someone else edits**; the lock is taken only for the save (SHR-06). | `rrdb` has one person editing for a stretch. Here two operators may be at two microscopes. | Proposed: an addition to the `rrdb` model |
 | D-12 | **Photos are identified by suggestion, confirmed by a person**, from the text on the objective, all on the user's computer. | File names from phones carry no meaning, and staff should not have to rename files. A wrong silent match would damage the record more than an unfiled photo. | **Decided** (2026-12-22); replaces printed labels |
 | D-13 | **Most tasks have no form.** An outcome and an optional note are enough; image files are the evidence. | The first two weeks in the workbook show it: tasks were closed with a status, a date, and a short note, and the record sheets stayed empty. | **Decided** (2026-12-22) |
+| D-14 | **Microscope, workstation, and office are three places.** The microscope's computer saves the image; the analysis workstation runs the widgets; the hub runs on any staff computer. They meet only in the folders on the network drive. | Facility practice, 2026-12-22: the widgets run on a workstation so that access to the microscopes is not blocked. | **Decided** |
 
 ---
 
@@ -526,6 +551,8 @@ Consequences for this plan:
 | Which photo formats? | PNG or TIFF exports, not HEIC | COL-10 |
 | Where may training on photos happen? | Offline at the facility; no real photos are uploaded to development | COL-13, D-12 |
 | May `rrdb`'s shared-use code be reused under MIT? | Yes | D-09 |
+| Where do the widgets run (question 6)? | On a workstation away from the microscopes, so that access is not blocked | D-14, UN-18, ANA-05, ANA-13, NFR-14 |
+| SNR and SBR of BPAE (question 10) | MicrotubuleWidget's definitions | ANA-08, [source review](SOURCE_REVIEW.md) F-05 |
 
 ### 8.2 Open
 
@@ -545,10 +572,9 @@ Question numbers are kept when others are answered.
 
 **Before M2**
 
-6. **Is PSFWidget or MicrotubuleWidget running on any acquisition PC now**,
-   and may its backups go to the network drive? Which PC is first? Until this is
-   known, the hub does not start analyses itself (ANA-05); the widgets already
-   do that on a schedule.
+6. **Analysis workstation:** may its widget backups go to a folder on the
+   network drive, and can it read the image folder there? How do images get
+   from each microscope to the drive now: saved there directly, or copied?
 7. **Exact IDs:** the hub asks once which instrument each widget ID is, so no
    list is needed. Is the Axioplan the same instrument as the Zeiss THC widefield? On
    which microscope is the Mai Tai?
@@ -559,8 +585,6 @@ Question numbers are kept when others are answered.
 
 9. **Staff time:** how many hours outside the weekly 240 minutes are
    available for review and validation (§6.1)?
-10. **SNR and SBR definitions** for BPAE: adopt MicrotubuleWidget's, or have
-    the workbook's added to it ([source review](SOURCE_REVIEW.md) F-05)?
 11. **Limits:** which specification limits exist today (power, CO₂, grid,
     temperature), and from which source?
 12. **Retention:** how long are records and raw images kept, and by whose
@@ -583,7 +607,7 @@ and I are likelihood and impact (H, M, L).
 | RK-06 | Rows are lost or changed when the workbook is imported | M | H | REP-01, REP-02, REP-03 |
 | RK-07 | Entry takes longer than in the workbook, or the hub is locked when needed, so staff stop using it | M | H | COL-01, COL-02, SHR-03, SHR-06, NFR-01, SCH-06 |
 | RK-08 | A widget update changes metrics or its database schema | H | M | NFR-09, ANA-08, STU-03 |
-| RK-09 | An acquisition PC stops delivering results unnoticed | M | M | ANA-10, NFR-06 |
+| RK-09 | The analysis workstation stops delivering results unnoticed | M | M | ANA-10, NFR-06 |
 | RK-10 | Someone other than an approver approves or releases by mistake | L | H | REC-03, REC-11, DEV-04, REC-12 |
 | RK-11 | An instrument is released after service without evidence | M | H | SVC-03, SVC-05, DEV-04 |
 | RK-12 | An expired calibration or reference makes measurements worthless | M | M | AST-04, AST-05 |
@@ -591,6 +615,7 @@ and I are likelihood and impact (H, M, L).
 | RK-14 | Without a user system, a record is made in someone else's open Windows session, or someone with folder access changes files directly | L | M | REC-01, REC-02, REC-03, REC-04, REC-09 |
 | RK-15 | An image file is lost, overwritten, or cut off while it is renamed and moved | L | H | COL-05, COL-17 |
 | RK-16 | With less to record, a check is marked as done that was not done, or its problem is not noticed | M | M | SCH-03, SCH-04, COL-16 |
+| RK-17 | Analysis occupies a microscope's computer, or an image never reaches the workstation and its analysis is missed | M | M | NFR-14, ANA-13, ANA-10, COL-05 |
 
 RK-14 is reduced, not removed: personal Windows logins identify who was signed
 in to the computer, but the folder's own permissions are the real protection. If records must meet the full identity

@@ -12,6 +12,7 @@ import io
 import re
 import warnings
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -28,6 +29,8 @@ from ibifqa.store.records import Reader, Record, Writer
 
 IMPORTED = "imported from "
 """Start of the reason of every imported revision."""
+
+Row = dict[str, Any]
 
 EXTRA = "extra"
 """Key under which values from columns the hub does not know are kept."""
@@ -330,17 +333,29 @@ def _cell(column: Column, value: Any) -> Any:
     return moment if len(str(value)) > 10 else moment.date()
 
 
-def export(reader: Reader, path: Path) -> dict[str, int]:
-    """Write all records in the workbook's layout; return the rows per sheet."""
+def export(
+    reader: Reader, path: Path, filled: Mapping[tuple[str, str], Row] | None = None
+) -> dict[str, int]:
+    """Write all records in the workbook's layout; return the rows per sheet.
+
+    ``filled`` holds values the hub works out, by sheet kind and record ID.
+    """
+    filled = filled or {}
+
+    def complete(record: Record) -> Row:
+        more = filled.get((record.kind, record.id), {})
+        both = {**record.data.get(EXTRA, {}), **more.get(EXTRA, {})}
+        return {**record.data, **more, EXTRA: both}
+
     book = openpyxl.Workbook()
     if book.active is not None:
         book.remove(book.active)
     counts = {}
     tasks = len(reader.all("task"))
     for sheet in SHEETS:
-        records = reader.all(sheet.kind)
+        records = [complete(r) for r in reader.all(sheet.kind)]
         page = book.create_sheet(sheet.name)
-        extra = list(dict.fromkeys(h for r in records for h in r.data.get(EXTRA, {})))
+        extra = list(dict.fromkeys(h for r in records for h in r[EXTRA]))
         page.append([c.header for c in sheet.columns] + extra)
         for number, record in enumerate(records, start=2):
             for i, column in enumerate(sheet.columns, start=1):
@@ -348,11 +363,11 @@ def export(reader: Reader, path: Path) -> dict[str, int]:
                     text = column.formula.format(r=number, n=max(tasks + 1, 2))
                     page.cell(number, i, text)
                     continue
-                value = _cell(column, record.data.get(column.key))
+                value = _cell(column, record.get(column.key))
                 cell = page.cell(number, i, value)
                 _as_text(cell, value)
             for i, header in enumerate(extra, start=len(sheet.columns) + 1):
-                value = record.data.get(EXTRA, {}).get(header)
+                value = record[EXTRA].get(header)
                 _as_text(page.cell(number, i, value), value)
         _style(page, sheet, len(records))
         counts[sheet.name] = len(records)

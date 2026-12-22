@@ -31,7 +31,17 @@ from ibifqa.photos.inbox import (
     read_photo,
     with_text,
 )
-from ibifqa.services import collect, people, problems, registers, results, schedule
+from ibifqa.services import (
+    collect,
+    control,
+    people,
+    problems,
+    registers,
+    results,
+    schedule,
+    signing,
+    status,
+)
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
 from ibifqa.shared.files import copy_to_temp, create_only
@@ -580,7 +590,8 @@ def data(ctx: Context) -> None:
         if st.button("Make workbook"):
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "export.xlsx"
-                counts = workbook.export(ctx.reader, path)
+                filled = control.for_export(ctx.reader, ctx.overview())
+                counts = workbook.export(ctx.reader, path, filled)
                 content = path.read_bytes()
             ctx.session.events.add("export", version=ctx.reader.version(), rows=counts)
             name = f"IBIF_QA_{date.today():%Y%m%d}_v{ctx.reader.version()}.xlsx"
@@ -613,6 +624,20 @@ def _search(ctx: Context) -> None:
     st.caption(f"{len(rows)} found" + (" (the newest are shown)" if len(rows) == 200 else ""))
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True)
+    tasks = sorted({str(r.id if r.kind == "task" else r.data.get("task") or "") for r, _ in found})
+    chosen = st.selectbox(
+        "Everything that belongs to one task", [t for t in tasks if t], index=None
+    )
+    task = ctx.reader.get("task", chosen) if chosen else None
+    if task is not None:
+        try:
+            steps, gaps = status.chain(ctx.reader, ctx.forms(), task)
+        except PROBLEMS as exc:
+            st.error(str(exc))
+            return
+        st.markdown("\n".join(f"- {s}" for s in steps))
+        for gap in gaps:
+            st.warning(f"Missing: {gap}")
 
 
 def _import(ctx: Context) -> None:
@@ -786,6 +811,7 @@ def settings(ctx: Context) -> None:
 
     filing.setting(ctx)
     result_page.setting(ctx)
+    result_page.workstation()
 
     st.subheader("Snapshots")
     current = people.setting(ctx.reader, "snapshot_folder", "")
@@ -825,7 +851,12 @@ def settings(ctx: Context) -> None:
     st.dataframe(
         pd.DataFrame(
             [
-                {"Name": p.data["name"], "Account": p.data["account"]}
+                {
+                    "Name": p.data["name"],
+                    "Account": p.data["account"],
+                    "Role": signing.role(p),
+                    "Can sign": "yes" if p.data.get("passphrase") else "",
+                }
                 for p in ctx.reader.all("person")
             ]
         ),
@@ -839,6 +870,7 @@ def settings(ctx: Context) -> None:
         ):
             st.rerun()
 
+    _roles(ctx)
     _password(ctx)
 
     st.subheader("Open now")
@@ -846,6 +878,56 @@ def settings(ctx: Context) -> None:
         st.write(person.describe())
     formats = ", ".join(sorted(FORMATS - {"MPO"}))
     st.caption(f"Records version {ctx.reader.version()}. Photo formats: {formats}.")
+
+
+def _roles(ctx: Context) -> None:
+    """Name approvers, and let each set the passphrase they sign with (REC-11)."""
+    listed = {str(p.data["name"]): p for p in ctx.reader.all("person")}
+    with st.expander("Change a role"):
+        st.caption(
+            "An **Approver** signs baselines, limits, qualifications, and releases: the manager, "
+            "and the director when the manager is away. Once there is one, only approvers can "
+            "change roles."
+        )
+        person = listed[str(st.selectbox("Person", list(listed)))]
+        now = signing.role(person)
+        options = list(signing.ROLES)
+        index = options.index(now) if now in options else 0
+        role = str(st.selectbox("Role", options, index=index, key=f"role.{person.id}"))
+        if st.button("Save role", disabled=ctx.blocked or role == now, help=ctx.why) and ctx.save(
+            "role", lambda w: signing.set_role(w, person, role), f"{role}: {person.data['name']}."
+        ):
+            st.rerun()
+        if (
+            person.data.get("passphrase")
+            and st.button("Reset their passphrase", disabled=ctx.blocked)
+            and ctx.save(
+                "passphrase reset",
+                lambda w: signing.reset_passphrase(w, person),
+                f"{person.data['name']} can set a new passphrase.",
+            )
+        ):
+            st.rerun()
+    me = ctx.reader.get("person", ctx.actor.account.lower())
+    if signing.role(me) != "Approver":
+        return
+    known = signing.has_passphrase(ctx.reader, ctx.actor.account)
+    with (
+        st.expander("Your signing passphrase", expanded=not known),
+        st.form("passphrase", clear_on_submit=True),
+    ):
+        old = st.text_input("Present one", type="password") if known else ""
+        new = st.text_input("New one, at least 8 characters", type="password")
+        again = st.text_input("Again", type="password")
+        if st.form_submit_button("Save passphrase", disabled=ctx.blocked):
+            if new != again:
+                st.error("The two are not the same.")
+            elif ctx.save(
+                "signing passphrase",
+                lambda w: signing.set_passphrase(w, new, old),
+                "Your signing passphrase was saved.",
+            ):
+                st.rerun()
 
 
 __all__ = ["StoreError", "data", "forms", "photos", "settings", "today"]

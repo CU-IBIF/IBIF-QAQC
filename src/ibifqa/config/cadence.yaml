@@ -1,0 +1,17 @@
+# How often each test is done, in weeks (SCH-07, SCH-08), from the workbook's QA
+# matrix and the schedule of December 2026 to June 2027.
+#
+# A, B, C, D: by the instrument's tier.  assets: by instrument, instead of the tier.
+# days: fixed weekdays (Monday is 0). Otherwise a test keeps the weekday it had.
+# minutes, activity, destination: used only for a test that was never planned before.
+
+cadence:
+  FAST: {A: 1, B: 2, minutes: 10, activity: PSF bead sensitivity + qualitative BPAE, destination: PSF index / Intensity / Inspections}
+  PSF: {A: 2, B: 4, C: 12, minutes: 25, activity: 2 objectives; bead z-stacks, destination: PSF index}
+  PAIR: {assets: {"980": 4, AXR: 4}, minutes: 20, activity: BPAE matched non-SR/SR pair, destination: BPAE pairs}
+  MONTH: {A: 4, B: 4, C: 4, D: 12, minutes: 30, activity: "Power, grid, objectives, inspection", destination: Measurements / Inspections}
+  OBJ: {D: 4, minutes: 8, activity: "Visual inspection, objectives and support", destination: Inspections}
+  ENV: {assets: {FAC: 1}, days: [1, 4], minutes: 10, activity: N2/CO2 gauges; desiccant and supply images, destination: Inspections}
+  SUP: {assets: {"980": 4}, minutes: 10, activity: Live-cell apparatus and cooling loop, destination: Inspections / Measurements}
+  CO2: {assets: {"980": 12}, minutes: 10, activity: Verify CO2 against an independent reference, destination: Measurements}
+  REVIEW: {assets: {FAC: 1}, days: [4], minutes: 20, activity: "Review results, alerts, and problems", destination: Hub}

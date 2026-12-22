@@ -13,9 +13,12 @@ import streamlit as st
 
 from ibifqa.photos.catalogue import Catalogue, CatalogueError, load_catalogue
 from ibifqa.photos.inbox import PhotoError
+from ibifqa.services import control
 from ibifqa.services.collect import Forms, load_forms
+from ibifqa.services.control import Overview
 from ibifqa.services.objectives import with_objectives
 from ibifqa.services.people import setting
+from ibifqa.services.results import Metric, load_metrics
 from ibifqa.services.schedule import RuleError
 from ibifqa.shared import snapshots
 from ibifqa.shared.folder import DataFolder
@@ -50,16 +53,24 @@ class Context:
         """Tooltip of a disabled control."""
         return None if self.holder is None else f"Editing now: {self.holder.describe()}"
 
+    def config(self, name: str) -> Path | None:
+        """Return the data folder's own version of a configuration file, if it has one."""
+        own = self.folder.home / "config" / name
+        return own if own.exists() else None
+
     def catalogue(self) -> Catalogue:
         """Return the inspection points, with the listed objectives."""
-        own = self.folder.home / "config" / "inspection_points.yaml"
-        catalogue = load_catalogue(own if own.exists() else None)
-        return with_objectives(catalogue, self.reader)
+        return with_objectives(load_catalogue(self.config("inspection_points.yaml")), self.reader)
 
     def forms(self) -> Forms:
         """Return the forms: the folder's own, or the draft."""
-        own = self.folder.home / "config" / "forms.yaml"
-        return load_forms(own if own.exists() else None)
+        return load_forms(self.config("forms.yaml"))
+
+    def overview(self) -> Overview:
+        """Return every result with its assessment, worked out once for each version."""
+        metrics = load_metrics(self.config("metrics.yaml"))
+        version = (str(self.folder.home), self.reader.last_seq(), repr(metrics))
+        return _overview(version, self.reader, metrics)
 
     def save(self, purpose: str, apply: Callable[[Writer], Any], done: str) -> bool:
         """Save a change and say so, or show why nothing was saved."""
@@ -88,6 +99,13 @@ class Context:
         except (SharedError, OSError) as exc:
             return f"The daily snapshot could not be taken: {exc}"
         return None
+
+
+@st.cache_resource(show_spinner=False, max_entries=4)
+def _overview(
+    version: tuple[str, int, str], _reader: Reader, _metrics: dict[str, Metric]
+) -> Overview:
+    return control.overview(_reader, _metrics)
 
 
 def flash(text: str, kind: str = "success") -> None:

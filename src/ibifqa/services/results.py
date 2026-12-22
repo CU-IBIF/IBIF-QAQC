@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import yaml
 
 from ibifqa.adapters.layout import BY_KIND
-from ibifqa.adapters.widgets import MT, PSF, Results, Source
+from ibifqa.adapters.widgets import MT, PSF, SBR, Results, Source
 from ibifqa.adapters.workbook import EXTRA
 from ibifqa.photos.catalogue import FACILITY, Catalogue
 from ibifqa.services.collect import Forms
@@ -41,6 +42,7 @@ class Metric:
     """What a metric means."""
 
     id: str
+    tool: str
     name: str
     unit: str
     value: str
@@ -59,6 +61,7 @@ def load_metrics(path: Path | None = None) -> dict[str, Metric]:
         return {
             str(key): Metric(
                 str(key),
+                str(m["tool"]),
                 str(m["name"]),
                 str(m["unit"]),
                 str(m["value"]),
@@ -168,6 +171,44 @@ def _match(reader: Reader, session: Row, tasks: dict[str, Record], by_hash: dict
     if near and (len(near) == 1 or near[0][0] < near[1][0]):
         return New(session, asset, near[0][1], False, "nearest due date; please check")
     return New(session, asset, None, False, "no single task fits")
+
+
+IMAGES = (".czi", ".nd2", ".lif", ".tif", ".tiff")
+"""Formats the widgets read."""
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """A task whose images are filed but have no result yet (ANA-13)."""
+
+    task: Record
+    files: int
+    folder: str
+    since: date
+
+
+def waiting(reader: Reader, backups: Sequence[Results]) -> list[Waiting]:
+    """Return what the analysis workstation still has to do, oldest first.
+
+    One result is enough for a task: not every image of a visit is analysed.
+    """
+    done = {r.data["task"] for r in reader.all(SESSION)}
+    hashes = {s["file_sha256"] for b in backups for s in b.sessions}
+    files: dict[str, list[Record]] = defaultdict(list)
+    for file in reader.all("image_file"):
+        if str(file.data["path"]).lower().endswith(IMAGES):
+            files[str(file.data["task"])].append(file)
+    found = []
+    for task_id, mine in files.items():
+        task = reader.get("task", task_id)
+        if task is None or task_id in done or task.data["code"] not in ("FAST", "PSF", "PAIR"):
+            continue
+        if any(f.data["sha256"] in hashes for f in mine):
+            continue  # analysed; it is among the new results
+        folder = PureWindowsPath(mine[0].data["path"]).parent
+        since = date.fromisoformat(min(f.at for f in mine)[:10])
+        found.append(Waiting(task, len(mine), folder.as_posix(), since))
+    return sorted(found, key=lambda w: (w.since, w.task.id))
 
 
 # ----------------------------------------------------------------------- filing
@@ -382,11 +423,31 @@ def _file_pair(writer: Writer, pair: Row, backup: str) -> bool:
         width_sr=value(better, "lateral_width_mean"),
         snr_nonsr=value(plain, "snr_median"),
         snr_sr=value(better, "snr_median"),
+        sbr_nonsr=value(plain, SBR),
+        sbr_sr=value(better, SBR),
         n=None if count is None else str(count),
         assessment="Invalid" if pair["excluded"] else "Pending",
     )
     writer.put("bpae", key, row, base=0)
+    _adopt_definitions(writer)
     return True
+
+
+DEFINITIONS = {
+    "BPAE SNR": "MicrotubuleWidget: fitted peak / SD of the fit's residuals; median of segments",
+    "BPAE SBR": "MicrotubuleWidget: fitted peak / background; median of accepted segments",
+}
+"""Agreed for the programme on 2026-12-22, in place of the workbook's proposal (F-05)."""
+
+
+def _adopt_definitions(writer: Writer) -> None:
+    """Let the workbook's definitions say what the filed values are (ANA-08)."""
+    for name, text in DEFINITIONS.items():
+        record = writer.get("metric", name)
+        if record is not None and record.data.get("definition") != text:
+            data = {**record.data, "definition": text}
+            reason = "the widget's definition was agreed on 2026-12-22"
+            writer.put("metric", name, data, base=record.revision, reason=reason)
 
 
 # ---------------------------------------------------------------------- history
@@ -399,8 +460,13 @@ class Point:
     day: date
     value: float
     session: str
+    """The record it comes from: a widget session, a pair, or a reading."""
     task: str
     excluded: str | None
+    pending: str | None = None
+    """Why it cannot be judged yet, such as an expired reference."""
+    rows: tuple[tuple[str, str], ...] = ()
+    """The workbook rows it stands in."""
 
 
 @dataclass(frozen=True)
@@ -417,46 +483,131 @@ class Series:
     settings: str
     analysis: str
     """Short hash of the analysis settings."""
+    name: str
+    unit: str
+    tool: str
     points: tuple[Point, ...]
 
 
-_Key = tuple[str, str | None, str | None, str, str | None, int, str, str]
-"""Everything that has to be equal for two results to share a series."""
+READINGS = "Readings"
+"""Stands for the tool where a person read the value from a meter."""
+
+Groups = dict[tuple[Any, ...], list[tuple[str, Point]]]
 
 
-def series(reader: Reader, metric: Metric) -> list[Series]:
-    """Return a metric's history, split wherever results are not alike."""
+def history(reader: Reader, metrics: Mapping[str, Metric]) -> list[Series]:
+    """Return all results as series, split wherever they are not alike."""
     into = {r.id: str(r.data.get("merged_into") or r.id) for r in reader.all("asset")}
-    groups: dict[_Key, list[Point]] = defaultdict(list)
-    for record in reader.all(SESSION):
-        data = record.data
-        for channel in data["channels"]:
-            found = channel["metrics"].get(metric.id)
-            value = None if found is None else found.get(metric.value)
-            if value is None:
+    groups: Groups = defaultdict(list)
+    sessions = {r.id: r.data for r in reader.all(SESSION)}
+    pairs = reader.all(PAIR)
+    rows: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for pair in pairs:
+        for record_id in (pair.id, pair.data["reference"], pair.data["enhanced"]):
+            rows[record_id].append(("bpae", f"PAIR-{pair.id}"))
+
+    @functools.cache
+    def pending(material: str | None, day: date) -> str | None:
+        # As the register is now: a reference confirmed later also counts for earlier results.
+        return material_problem(reader, material, day) if material else None
+
+    def add(record_id: str, data: Mapping[str, Any], channel: Mapping[str, Any]) -> None:
+        analysis = hashlib.sha256(json.dumps(data["settings"], sort_keys=True).encode())
+        used = sorted(channel["acquisition"].items())
+        known = ", ".join(f"{k} {json.dumps(v)}" for k, v in used)
+        day = taken(data)
+        for name, found in channel["metrics"].items():
+            metric = metrics.get(name)
+            value = None if metric is None else found.get(metric.value)
+            if metric is None or value is None:
                 continue
-            settings = ""
-            if metric.settings:
-                known = channel["acquisition"].items()
-                settings = ", ".join(f"{k} {json.dumps(v)}" for k, v in sorted(known))
-                settings = settings or "settings not recorded, do not compare"
-            analysis = json.dumps(data["settings"], sort_keys=True).encode()
+            settings = (
+                (known or "settings not recorded, do not compare") if metric.settings else ""
+            )
             key = (
+                metric.id,
                 into.get(data["asset"], data["asset"]),
                 data["objective_id"],
                 data["mode"],
                 channel["key"],
                 data.get("lot"),
-                data["definitions"].get(metric.id, 1),
+                data["definitions"].get(metric.id, metric.version),
                 settings,
-                hashlib.sha256(analysis).hexdigest()[:6],
+                analysis.hexdigest()[:6],
+                metric.name,
+                metric.unit,
+                metric.tool,
             )
-            why = _why_excluded(data, channel)
-            groups[key].append(Point(taken(data), value, record.id, data["task"], why))
+            kind, start = ("intensity", "INT") if metric.settings else ("psf", "PSF")
+            own = [(kind, f"{start}-{record_id}-{channel['index']}")]
+            point = Point(
+                day,
+                value,
+                record_id,
+                data["task"],
+                _why_excluded(data, channel),
+                pending(data.get("slide"), day),
+                tuple(rows[record_id] if metric.tool == MT else own),
+            )
+            groups[key].append((data["acquired"], point))
+
+    for record_id, data in sessions.items():
+        for channel in data["channels"]:
+            add(record_id, data, channel)
+    for pair in pairs:
+        better = sessions[pair.data["enhanced"]]
+        whole = {**better, **{k: pair.data[k] for k in ("asset", "task", "excluded")}}
+        add(pair.id, whole, {**better["channels"][0], "metrics": pair.data["metrics"]})
+    for record in reader.all("measurement"):
+        _add_reading(groups, record, into, pending)
+    ordered = sorted(groups.items(), key=lambda item: str(item[0]))
     return [
-        Series(metric.id, *key, tuple(sorted(points, key=lambda p: (p.day, p.session))))
-        for key, points in sorted(groups.items(), key=lambda item: str(item[0]))
+        Series(*key, points=tuple(p for _, p in sorted(found, key=lambda i: i[0])))  # type: ignore[misc]
+        for key, found in ordered
     ]
+
+
+def _add_reading(
+    groups: Groups,
+    record: Record,
+    into: Mapping[str, str],
+    pending: Callable[[str | None, date], str | None],
+) -> None:
+    data = record.data
+    value = data.get("value")
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return
+    day = date.fromisoformat(str(data.get("date") or record.at)[:10])
+    asset, name = str(data.get("asset") or ""), str(data.get("metric") or "")
+    key = (
+        name,
+        into.get(asset, asset),
+        data.get("objective"),
+        None,
+        str(data.get("channel") or ""),
+        data.get("meter"),
+        1,
+        str(data.get("preset") or ""),
+        "",
+        name,
+        str(data.get("unit") or ""),
+        READINGS,
+    )
+    point = Point(
+        day,
+        float(value),
+        record.id,
+        str(data.get("task") or ""),
+        "marked as invalid" if data.get("assessment") == "Invalid" else None,
+        pending(data.get("meter"), day),
+        (("measurement", record.id),),
+    )
+    groups[key].append((f"{day}-{record.seq:09d}", point))
+
+
+def series(reader: Reader, metric: Metric) -> list[Series]:
+    """Return one widget metric's history."""
+    return [s for s in history(reader, {metric.id: metric}) if s.metric == metric.id]
 
 
 def ratios(reader: Reader) -> list[Row]:

@@ -218,13 +218,15 @@ def finish(
         "problem": problem,
     }
     if problem:
-        note = f"{_report(writer, task, completed, note).id}: {note}"
+        deviation = report(writer, task.id, str(task.data["asset"]), completed, note)
+        note = f"{deviation.id}: {note}"
     if note:
         data["evidence"] = note
     return writer.put("task", task.id, data, base=task.revision, reason="done")
 
 
-def _report(writer: Writer, task: Record, day: date, text: str) -> Record:
+def report(writer: Writer, task_id: str, asset: str, day: date, text: str) -> Record:
+    """Open a deviation (DEV-01)."""
     start = f"DEV-{day.year}-"
     numbers = [
         int(r.id.removeprefix(start))
@@ -236,8 +238,8 @@ def _report(writer: Writer, task: Record, day: date, text: str) -> Record:
     data |= {
         "id": key,
         "detected": day.isoformat(),
-        "task": task.id,
-        "asset": task.data["asset"],
+        "task": task_id,
+        "asset": asset,
         "trigger": text,
         "disposition": "Open",
     }

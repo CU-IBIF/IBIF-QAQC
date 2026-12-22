@@ -12,9 +12,11 @@ import json
 import re
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -27,9 +29,13 @@ PSF, MT = "PSFWidget", "MicrotubuleWidget"
 SUPPORTED = {PSF: 2, MT: 1}
 """Version of each widget's database that this program reads."""
 
+SBR = "hub_sbr_median"
+"""Median of the widget's SBR over accepted segments. The widget stores only the parts."""
+
 _NAME = re.compile(r"^(.+)_(\d{8}T\d{6}Z)\.sqlite$")
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 _READ_SECONDS = 120
+_USED = "accepted"
 _DEPTHS = ("*.sqlite", "*/*.sqlite", "*/*/*.sqlite")
 _SETTINGS = (
     "exposure_ms",
@@ -271,11 +277,14 @@ def _mt(db: sqlite3.Connection) -> tuple[list[Row], list[Row]]:
         uuids[row["id"]] = row["uuid"]
         session = _common(row, MT, (row["modality"], row["enhancement"], row["processing"]))
         segments = _rows(
-            db,
-            "SELECT status, count(*) AS n FROM segments WHERE session_id = ? GROUP BY status",
-            row["id"],
+            db, "SELECT status, data_json FROM segments WHERE session_id = ?", row["id"]
         )
-        counts = {s["status"]: s["n"] for s in segments}
+        counts = Counter(s["status"] for s in segments)
+        metrics = _values(db, "field_metrics", "session_id", row["id"])
+        parts = [json.loads(s["data_json"]).get("sbr") for s in segments if s["status"] == _USED]
+        ratios = [p for p in parts if p is not None]
+        if ratios:
+            metrics[SBR] = {"value": statistics.median(ratios), "n": len(ratios)}
         session |= {
             "software": json.loads(row["software_json"]),
             "excluded": excluded.get(("session", row["id"])),
@@ -293,7 +302,7 @@ def _mt(db: sqlite3.Connection) -> tuple[list[Row], list[Row]]:
                     "warnings": json.loads(row["warnings_json"]),
                     "excluded": None,
                     "acquisition": {},
-                    "metrics": _values(db, "field_metrics", "session_id", row["id"]),
+                    "metrics": metrics,
                 }
             ],
         }
