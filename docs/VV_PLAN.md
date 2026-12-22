@@ -1,6 +1,6 @@
 # IBIF QA Hub: Verification & Validation (V&V) Plan
 
-**Status:** Draft v0.2, for facility review (v0.2: shared use, no server, no user accounts)
+**Status:** Draft v0.3, for facility review (v0.3: photo identification, director as approver)
 **Date:** 2026-12-22
 **Companion documents:** [Project Plan](PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Trace matrices](TRACE_MATRICES.md)
 
@@ -17,7 +17,7 @@ MicrotubuleWidget (OECD GLP Advisory Document No. 17, scaled to a facility
 tool), so that reviewers meet one approach in all of them.
 
 ```
- User needs (PLAN §2) ───────────────► Validation studies HV-01 … HV-11 (facility staff)
+ User needs (PLAN §2) ───────────────► Validation studies HV-01 … HV-12 (facility staff)
    Requirements (PLAN §3) ─────────► System tests (packaged program, shared drive)
      Architecture (PLAN §4) ─────► Integration tests (store, adapters, worker, pages)
        Rules and formulas ──────► Unit tests
@@ -28,7 +28,7 @@ belongs to the widgets' own studies (PSFWidget VAL-01 to VAL-07,
 MicrotubuleWidget VAL-01 to VAL-09, PowerWidget VAL-01 to VAL-08). The hub is validated for carrying those
 values unchanged and for showing whether their method is qualified. A
 validated hub does not make an unqualified method fit for release decisions.
-Proof of identity is not validated either: there are no user accounts
+Proof of identity is not validated either: the hub relies on Windows logins
 ([PLAN](PLAN.md#9-risks) RK-14).
 
 **Effort follows risk.** Requirements that control a high-impact risk
@@ -64,6 +64,7 @@ widgets, so a coverage-by-requirement report comes from the test run.
 | **SYN-FAULT** | Result series with injected shift, drift, missing data, expired meter, and changed lot | Generated |
 | **REF-WB** | The facility's live workbook | Shared storage, SHA-256 in the test record |
 | **REF-DB** | Real backups from acquisition PCs, at least 30 sessions | Shared storage, SHA-256 in the test record |
+| **REF-PH** | Real inspection photos as received by e-mail, with the correct asset and item listed by staff; at least 100 for HV-12, not used for tuning | Shared storage, SHA-256 in the test record |
 
 ---
 
@@ -91,7 +92,11 @@ later than the requirement's own.
 | SCH-09 | U | Moving a visit proposes the linked checks; nothing moves without confirmation |
 | COL-01, COL-02, COL-08 | I, S, V | Each form submits a complete record; prefill and CO₂ error against hand calculation; HV-06 |
 | COL-03 | U, I | Wrong unit, out of range, and empty fields |
-| COL-04 | I, S | Photo from file, camera, and drop folder; stored hash equals source; reference shown |
+| COL-04 | I, S | Photo from file, camera, and inbox; stored hash equals source; reference shown |
+| COL-10, COL-14 | U, I | Repeated and unusual names, three formats, stored bytes unchanged; duplicate, missing time, reduced photo |
+| COL-11, COL-12 | U, I, V | Generated photos with code tilted, small, blurred, or absent, or two codes; conflicting name and code; nothing filed without confirmation; HV-12 |
+| COL-13 | I, V | Known photo set; unknown object stays unidentified; no network access during comparison; HV-12 |
+| COL-15 | I, S | Printed label read back from a photo |
 | COL-05 | I | Registration of a large file without copying; moved and changed file detected |
 | COL-06 | U, I | Timer and manual entry; weekly sums |
 | COL-07 | I | Repeat links to the original; original remains in the lists |
@@ -135,10 +140,12 @@ later than the requirement's own.
 | SHR-07 | I, V | Change by another session announced; one version per page; HV-11 |
 | SHR-08 | I, S, V | Refused while another session is open; old program refused; HV-11 |
 | SHR-09 | S | Smoke test of the package on a Windows computer without Python |
+| SHR-10 | I, S | Unreachable, read-only, same-drive, and non-empty folder; change with and without copying; refused while others have the hub open |
 | REP-01, REP-02 | I, V | SYN-WB dry run, refusal reasons, repeat import; import → export → import gives no differences; HV-01 |
 | REP-03 | U, I, V | Known differences all found; HV-03 |
 | REP-04, REP-05, REP-06, REP-07 | I, R, V | Required sections, provenance, revision; figures against the source data; HV-09 |
-| NFR-01, NFR-02 | S, V | New photo offered in the open form; timed tasks; HV-06 |
+| NFR-01 | S, V | Timed tasks; HV-06 |
+| NFR-02 | V | HV-12 |
 | NFR-03 | S | SYN-5Y on the network drive with 5 open sessions; page and save times |
 | NFR-04 | I, S, V | Randomised sequences of saves, takeovers, and failures from several sessions; every confirmed record present afterwards; HV-11 |
 | NFR-05, NFR-06 | I, S | Killed job, unreachable drive, corrupt file; pages stay available |
@@ -163,12 +170,13 @@ Done by facility staff on the packaged hub. Each needs a protocol approved
 | HV-03 | Parallel run | Four weeks (17–20) next to the workbook. Weeks 17–18: entry in the workbook, imported weekly. Weeks 19–20: entry in the hub, workbook exported. A reviewer checks 30 random records against their photo, meter reading, or widget report | No lost record; every difference explained; every event found by the existing QC is also in the hub; no missed job without an alert | UN-01, UN-04, UN-12, UN-14 | M5 |
 | HV-04 | Fault scenarios | At least 10 scripted cases on a test copy: drift, single outlier, saturated or insufficient data, expired meter, changed bead lot, unapproved limit, wrong instrument, attempted release without evidence | Each case ends in the predefined assessment and state; no faulty case shown as Pass; no unauthorised release | UN-04, UN-05, UN-06, UN-08 | M6 |
 | HV-05 | Service visit | One real visit from planning to release, or a past visit re-entered if none takes place | All evidence linked; missing items listed; baseline and status unchanged until a person decides | UN-06, UN-07 | M6 |
-| HV-06 | Usability | 3–5 users (manager, operator, volunteer) do scripted tasks, including one inspection with a phone photo; timed; SUS questionnaire | At least 90% completed without help; median routine inspection 2 minutes or less; SUS at least 70; everyone reads the status board correctly | UN-01, UN-02, UN-13 | M6 |
+| HV-06 | Usability | 3–5 users (manager, operator, volunteer) do scripted tasks, including one inspection with a photo e-mailed from a phone; timed; SUS questionnaire | At least 90% completed without help; median routine inspection 2 minutes or less; SUS at least 70; everyone reads the status board correctly | UN-01, UN-02, UN-13 | M6 |
 | HV-07 | Backup and recovery | Someone other than the developer follows the manual to restore the hub into a new folder from the snapshot drive alone | Record counts and hashes equal those of the snapshot; at most one day of editing lost; done within one working day | UN-11, UN-16 | M4 |
-| HV-08 | Records and approval | A reviewer outside the project follows 10 random results to raw file and reviewer, reviews one month of audit trail, and tries to approve as a non-approver | All 10 chains complete or the gap already listed by the hub; no approval without the approver's passphrase; limits of identity understood and accepted in writing | UN-09, UN-10, UN-16 | M6 |
+| HV-08 | Records and approval | A reviewer outside the project follows 10 random results to raw file and reviewer, reviews one month of audit trail, and tries to approve as a non-approver, and with the passphrase from another Windows account | All 10 chains complete or the gap already listed by the hub; no approval without the approver's own account and passphrase; limits of identity understood and accepted in writing | UN-09, UN-10, UN-16 | M6 |
 | HV-09 | Report fitness | Manager and one outside reader review a weekly, monthly, history, and service report | Understood without the tool; status, limits, and unqualified methods clear; signed | UN-14, UN-15 | M6 |
 | HV-10 | Next cycle | Generate the schedule from 7 June 2027 and review it against the QA matrix | Every cadence met or the exception explained; every week within the cap | UN-01, UN-08 | M7 |
 | HV-11 | Shared use | Two people on two computers and the real network drive run scenarios adapted from `rrdb`'s SUAT-1 to SUAT-7 and SUAT-12: view while the other edits, submit during an edit, idle release, takeover after a crash, drive unplugged during a save, upgrade while open, lock race | Every scenario ends as specified; exactly one winner per race round; every record shown as saved is present, and none twice | UN-17 | M4 |
+| HV-12 | Photo identification | At least 100 photos from routine work (REF-PH), about half with a code in view, go through the inbox; suggestions compared with the staff's list, separately for code, name and time, and visual comparison | With a code: first suggestion right for at least 95%. Any suggestion shown as confident: wrong for at most 1%. Visual comparison is switched on only if it meets the second limit. No photo filed without confirmation | UN-02, UN-09 | M4 |
 
 ---
 
@@ -180,7 +188,7 @@ Done by facility staff on the packaged hub. Each needs a protocol approved
 | M1 | Verification of all M1 requirements; HV-01 on the live workbook; first lock race on the real drive | All M1 Musts pass; workbook reconciled |
 | M2 | Verification of M2; first real backup | All M2 Musts pass; values equal |
 | M3 | Verification of M3; release and signature failure cases | All M3 Musts pass |
-| M4 | Packaged-program tests, IQ/OQ, HV-02, HV-07, HV-11; HV protocols approved | No open Critical or Major anomaly |
+| M4 | Packaged-program tests, IQ/OQ, HV-02, HV-07, HV-11, HV-12; HV protocols approved | No open Critical or Major anomaly |
 | M5 | HV-03, reviewed each week | Differences explained |
 | M6 | HV-01 repeated for the final import, HV-04, HV-05, HV-06, HV-08, HV-09; V&V summary | All Musts verified; release signed |
 | M7 | HV-10 | Schedule approved |

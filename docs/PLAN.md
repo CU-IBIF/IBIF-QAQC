@@ -1,6 +1,6 @@
 # IBIF QA Hub: Project Plan
 
-**Status:** Draft v0.2, for facility review (v0.2: runs locally on a shared folder with edit locking, manager approval without user accounts, PowerWidget added, MIT licence; see §8.1)
+**Status:** Draft v0.3, for facility review (v0.3: photos by e-mail with identification, director as second approver, folders set at runtime; earlier answers in §8.1)
 **Date:** 2026-12-22
 **Working name:** IBIF QA Hub ("the hub"); Python package `ibifqa`
 **Companion documents:** [V&V Plan](VV_PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Trace matrices](TRACE_MATRICES.md) (generated) · [traceability.csv](traceability.csv) (generated)
@@ -47,7 +47,8 @@ PowerWidget, once it stores results, for laser power.
 - Automatic release of an instrument, automatic re-baselining, and automatic
   failure of an instrument on a statistical limit alone.
 - Reading gauges or desiccant colour from photos (the protocol asks for
-  manual verification until such a method is validated).
+  manual verification until such a method is validated). Identifying *what* a
+  photo shows is in scope (COL-11 to COL-13).
 - Direct control of microscopes or of the PM400 meter (PowerWidget reads the
   files the meter software exports).
 - A hosted web server, access over HTTP from other devices, and phone or
@@ -94,7 +95,7 @@ least one validation study ([VV_PLAN §4](VV_PLAN.md#4-validation-studies)).
 | UN-13 | See at a glance **which instruments and modes are fit for use**, restricted, or on hold. | Microscope user, operator |
 | UN-14 | **Report** programme status, trends, and time spent to management, users, and auditors. | Facility manager |
 | UN-15 | **Track the validation** of the methods and of the tool itself, so it is clear which results may support decisions. | Facility manager, reviewer |
-| UN-16 | Run the tool with **little maintenance and no server**, without disturbing acquisition, with approvals limited to the manager. | Tool administrator, facility manager |
+| UN-16 | Run the tool with **little maintenance and no server**, without disturbing acquisition, with approvals limited to the manager and the director. | Tool administrator, facility manager |
 | UN-17 | **Use it from several computers at once** without overwriting each other's work, and know who is changing what. | All staff |
 
 ---
@@ -138,12 +139,18 @@ corrections add a revision and the original stays readable.
 | COL-01 | The system shall provide a guided form per test type (sensitivity, PSF, BPAE pair, power, grid, objective, gas and desiccant, live-cell and cooling, CO₂, maintenance, service), with only the fields that test needs. | M | M1 | UN-02 |
 | COL-02 | Forms shall prefill asset, objective, reference lot, meter, and geometry from the task and the last approved setup, and show them for confirmation. | M | M1 | UN-02 |
 | COL-03 | Forms shall check units, plausible ranges, and required fields on entry, and accept an out-of-range value only with a comment. | M | M1 | UN-02, UN-05 |
-| COL-04 | The system shall accept photos from files, a camera on the computer, and a shared photo drop folder, store them with SHA-256, and show the reference photo beside the new one. | M | M1 | UN-02, UN-09 |
+| COL-04 | The system shall accept photos from files, a camera on the computer, and a shared photo inbox folder (photos e-mailed from a phone and saved there), store them with SHA-256, and show the reference photo beside the new one. | M | M1 | UN-02, UN-09 |
 | COL-05 | The system shall register raw microscope files **in place** on shared storage by path, size, and SHA-256, without uploading them through the browser. | M | M2 | UN-09, UN-02 |
 | COL-06 | The system shall record actual minutes per task with an optional start/stop timer. | M | M1 | UN-01, UN-14 |
 | COL-07 | A repeat measurement shall link to the original with a reason; the original shall stay visible. | M | M1 | UN-10, UN-06 |
 | COL-08 | The CO₂ form shall record setpoint, readback, independent reference value, reference ID and calibration due, temperature, and compute the as-found error in percentage points. | M | M1 | UN-02, UN-08 |
 | COL-09 | A started form shall be kept as a draft on that computer through a page reload, a lost network drive, or a closed program. | M | M1 | UN-02, UN-17 |
+| COL-10 | Photos shall be accepted under **any file name**, including repeated names such as `image0.jpg`, in JPEG, PNG, and HEIC; the received file shall be stored unchanged and shown by task, asset, and item, with its received name kept. | M | M1 | UN-02, UN-09 |
+| COL-11 | For each photo in the inbox the system shall **suggest** the asset, item, and task, with the reason, from a printed code in the picture, words in the file name, and the time taken against due tasks. | M | M1 | UN-02 |
+| COL-12 | A photo shall be filed only after a person confirms or corrects the suggestion; several photos can be confirmed on one page. Photos without a confident suggestion shall be listed as unidentified, never guessed. | M | M1 | UN-02, UN-09 |
+| COL-13 | The system shall suggest the item by visual comparison with the reference photos and earlier confirmed photos when no code is found, computed on the user's computer without sending photos elsewhere. | S | M4 | UN-02 |
+| COL-14 | The system shall warn when a photo is a duplicate of one already filed, has no time taken, or appears reduced in size by the mail program. | S | M1 | UN-02, UN-09 |
+| COL-15 | The system shall print labels with a code for each asset and inspection item. | M | M1 | UN-02, UN-08 |
 
 ### 3.4 Analysis and widget integration (ANA)
 
@@ -181,7 +188,7 @@ corrections add a revision and the original stays readable.
 | DEV-01 | The system shall keep a deviation register with the fields of the workbook sheet, linked to the task, results, and asset or mode concerned. | M | M1 | UN-06 |
 | DEV-02 | A Warning or Fail shall create an entry in the review queue; the reviewer shall close it with a reason or open a deviation from it. | M | M3 | UN-06, UN-04 |
 | DEV-03 | A deviation shall follow defined states (Open, Hold, Restricted, Monitoring, Released, Closed) with permitted transitions only. | M | M3 | UN-06 |
-| DEV-04 | Release from Hold or Restricted shall need linked repeat evidence, the requalification criterion, and the signature of a listed approver (the manager); the system shall never release on its own. | M | M3 | UN-06, UN-10 |
+| DEV-04 | Release from Hold or Restricted shall need linked repeat evidence, the requalification criterion, and the signature of a listed approver (manager or director); the system shall never release on its own. | M | M3 | UN-06, UN-10 |
 | DEV-05 | A hold or restriction shall apply to an asset or to a single mode, and shall show at once on the status board. | M | M3 | UN-13, UN-06 |
 | DEV-06 | The weekly review shall list new results, alerts, overdue tasks, open deviations, and missing links on one page, and record that the review was done. | M | M3 | UN-04, UN-06 |
 | DEV-07 | The status board shall show each instrument and mode as fit for use, restricted, on hold, or check due, with date and reason, and shall be exportable as a dated page for microscope users, who do not have the hub. | M | M3 | UN-13 |
@@ -210,7 +217,7 @@ corrections add a revision and the original stays readable.
 |---|---|---|---|---|
 | REC-01 | Records shall be append-only, enforced in the database; a correction shall add a revision with a reason, and the history shall be viewable. | M | M1 | UN-10 |
 | REC-02 | Every record, revision, and signature shall carry the person's name from the people list, the operating-system account, the computer, and a UTC time stamp. | M | M1 | UN-10, UN-17 |
-| REC-03 | A signature shall state its meaning, be tied to the record's content hash, need the approver's passphrase, and become visibly invalid if the record is revised. | M | M3 | UN-10, UN-06 |
+| REC-03 | A signature shall state its meaning, be tied to the record's content hash, need the approver's own Windows account and passphrase, and become visibly invalid if the record is revised. | M | M3 | UN-10, UN-06 |
 | REC-04 | An audit trail of all changes, lock events, exports, and configuration changes shall be viewable and exportable for a period. | M | M1 | UN-10, UN-14 |
 | REC-05 | From any result, the system shall show the chain task → raw file → analysis → review → deviation → release, and list broken links. | M | M3 | UN-09 |
 | REC-06 | The system shall search and filter records by asset, date, test, lot, person, status, and ID. | M | M2 | UN-09 |
@@ -218,8 +225,8 @@ corrections add a revision and the original stays readable.
 | REC-08 | The system shall take a verified snapshot of the database and configuration, and update a second copy of the evidence, at the day's first edit, before every upgrade, and on demand; snapshots shall go to a different drive, follow a retention setting, and show the age of the last good one. | M | M1 | UN-11 |
 | REC-09 | The system shall re-hash stored evidence and registered raw files on demand, report missing or changed ones, and remind when the last check is older than 30 days. | S | M4 | UN-11, UN-09 |
 | REC-10 | Schema upgrades shall be versioned, back up first, and refuse to open a database newer than the software. | M | M1 | UN-11, UN-16 |
-| REC-11 | The system shall keep a people list with the roles Operator, Reviewer, and Approver; only listed approvers shall sign limits, baselines, qualification, and release. The check shall be made in the services, not only on the page. | M | M3 | UN-16, UN-10 |
-| REC-12 | When the manager signs a record they made themselves, the system shall mark it as self-approved and list such cases in the monthly report. | S | M3 | UN-10 |
+| REC-11 | The system shall keep a people list that links each Windows account to a person and to the roles Operator, Reviewer, and Approver; only listed approvers shall sign limits, baselines, qualification, and release. The check shall be made in the services, not only on the page. | M | M3 | UN-16, UN-10 |
+| REC-12 | When an approver would sign a record they made themselves, the system shall offer it to the other approver first; if signed anyway, it shall be marked as self-approved and listed in the monthly report. | S | M3 | UN-10 |
 
 ### 3.10 Shared use and conflict management (SHR)
 
@@ -236,6 +243,7 @@ Modelled on `rrdb` (requirements SU-1 to SU-22 there), including its times.
 | SHR-07 | The system shall show who else has the hub open and when someone else changed the data, with a Refresh button; one page shall never mix two versions. | M | M1 | UN-17 |
 | SHR-08 | Upgrade, restore, and migration shall need a **maintenance lock**, granted only when nobody else has the hub open; an older program shall refuse a newer data folder. | M | M1 | UN-17, UN-11 |
 | SHR-09 | The hub shall be available as a Windows download that needs no Python installation. | S | M4 | UN-16 |
+| SHR-10 | The data folder and the snapshot folder shall be set **at runtime** in a protected Settings page. Before a change the system shall check that the folder is reachable and writable, warn if snapshots are on the same drive as the data, offer to copy the data, need the maintenance lock, and record the change. | M | M1 | UN-16, UN-11, UN-17 |
 
 ### 3.11 Migration, reporting, and export (REP)
 
@@ -255,8 +263,8 @@ Numbers marked † are proposals to be approved at M0.
 
 | ID | Requirement | Pri | MS | Needs |
 |---|---|---|---|---|
-| NFR-01 | **Entry time:** a trained operator shall record a routine inspection in 2 minutes or less† (median), with the photo already in the drop folder. | M | M4 | UN-02 |
-| NFR-02 | **Phone photos:** new photos in the drop folder shall be offered in the open form with a preview, without renaming them. | S | M1 | UN-02 |
+| NFR-01 | **Entry time:** a trained operator shall record a routine inspection in 2 minutes or less† (median), with the photo already in the inbox. | M | M4 | UN-02 |
+| NFR-02 | **Photo identification:** on photos that arrived by e-mail and show a printed code, the first suggestion shall be right for at least 95%†; a suggestion shown as confident shall be wrong for at most 1%†. | S | M4 | UN-02 |
 | NFR-03 | **Response:** with 5 years of data on the network drive, pages shall load in 3 seconds or less† and a save shall finish in 5 seconds or less† (95th percentile), with 5 sessions open†. | S | M4 | UN-02, UN-17 |
 | NFR-04 | **No lost records:** no combination of simultaneous use, lost connection, or closed program shall lose or alter a record that was shown as saved. | M | M1 | UN-17, UN-11 |
 | NFR-05 | **Isolation:** analysis and import jobs shall run in a separate process on the user's computer, so that a page reload or a failed job does not affect the hub or acquisition PCs. | M | M2 | UN-16 |
@@ -283,7 +291,8 @@ Numbers marked † are proposals to be approved at M0.
  └────────────────────────────┘                 │                                      │
                                                 │ HUB DATA FOLDER                      │
  STAFF COMPUTERS (any number)                   │   hub database (published file)      │
- ┌────────────────────────────┐   copy, read    │   evidence/  photos, by hash         │
+ ┌────────────────────────────┐   copy, read    │   inbox/     photos from e-mail      │
+                                                │   evidence/  photos, by hash         │
  │ hub: Streamlit, 127.0.0.1  │ ◄────────────── │   config/    cadences, people, forms │
  │   local copy of database   │                 │   sessions, edit lock, history       │
  │   drafts                   │ ──────────────► │                                      │
@@ -310,6 +319,23 @@ The widgets require a **local** database and allow only reports, status files,
 and backups on network folders. The hub reads those backups and does not open
 live widget databases.
 
+**How a photo gets in.** The operator e-mails the photo from the phone and
+saves the attachment to the inbox folder, under any name. The hub then looks,
+in this order, for:
+
+1. **A printed code** (QR) in the picture. A label at each gauge, desiccant
+   column, and objective makes this exact, offline, and independent of names.
+2. **Words in the file name**, such as `980`, `sp8 desiccant`, or a task ID,
+   from an editable list of synonyms.
+3. **The time taken**, compared with due tasks. E-mail can remove this or
+   replace it with the time saved, so it only supports a suggestion.
+4. **Visual similarity** to reference and earlier photos (M4). Its quality
+   depends on enough confirmed photos, which M1 to M3 collect. Two similar
+   gauges may look the same, so it never overrides a code.
+
+A person confirms every suggestion (COL-12). The label is the recommended
+route; the rest is there for photos taken without one.
+
 ### 4.2 Components
 
 | Component | Content |
@@ -319,6 +345,7 @@ live widget databases.
 | `ibifqa.shared` | Data folder, sessions, edit and maintenance locks, local copies, publishing, snapshots, restore (from `rrdb`, D-09) |
 | `ibifqa.services` | Schedule, collection, baselines, deviations, service, signatures; every permission check |
 | `ibifqa.adapters` | PSFWidget, MicrotubuleWidget, later PowerWidget (backup reader, command-line runner), workbook import and export |
+| `ibifqa.photos` | Inbox, code reading, name and time matching, visual comparison, labels |
 | `ibifqa.worker` | Local job process for imports and analyses |
 | `ibifqa.reports` | HTML, PDF, and XLSX output, built on PSFWidget's report blocks |
 | `ibifqa.app` | Streamlit pages only: input, display, and calls to services |
@@ -329,6 +356,7 @@ live widget databases.
 |---|---|---|
 | **Today** | Operator | Due and overdue tasks, week budget, start a task |
 | **Record** | Operator | Guided form for the task, photo, reference photo, timer |
+| **Photo inbox** | Operator | New photos with suggestions, confirm or correct, unidentified photos, print labels |
 | **Results inbox** | Operator, reviewer | New widget sessions, proposed task match, late PCs |
 | **Trends** | Manager | Levey-Jennings charts, baselines, events |
 | **Weekly review** | Reviewer | Queue, missing evidence, sign the review |
@@ -376,12 +404,12 @@ append-only tables; PowerWidget made the same choice.
 | WP0 | Foundation | Package layout, CI (lint, types, tests, trace check), licence, synthetic programme data, page mock-ups with the facility | M0–M1 |
 | WP1 | Store and shared use | Schema, append-only triggers, revisions, audit; locks, local copies, publishing, snapshots, migrations | M1 |
 | WP2 | Workbook adapter | Import with dry run and reconciliation, export, later comparison | M1, M4 |
-| WP3 | Schedule and forms | Today, Record, registers, budget, photos | M1 |
+| WP3 | Schedule, forms, and photos | Today, Record, registers, budget, photo inbox, labels; visual comparison later | M1, M4 |
 | WP4 | Widget adapters and jobs | Backup readers, ID mapping, task matching, analysis jobs, inbox | M2 |
 | WP5 | Control and decisions | Charts, baselines, limits, review queue, deviations, holds, signatures | M3 |
 | WP6 | Service and studies | Visits, before and after comparison, qualification status, schedule generator | M3 |
 | WP7 | Reports and release | Reports, PowerWidget adapter, Windows package, self-test, evidence check, manuals | M4 |
-| WP8 | Validation | Parallel run and studies HV-01 to HV-11 | M5–M6 |
+| WP8 | Validation | Parallel run and studies HV-01 to HV-12 | M5–M6 |
 
 ---
 
@@ -394,10 +422,10 @@ windows already in the schedule, and are proposals until M0 is signed.
 | Milestone | Target | Content | Exit evidence |
 |---|---|---|---|
 | **M0 Plan baseline** | 8 Jan 2027 (week 5) | Needs, requirements, V&V plan, remaining "before M1" questions in §8, page mock-ups reviewed | Plan approved by the facility manager; trace check passes |
-| **M1 Records core** | 22 Jan 2027 (week 7) | Shared folder and locking, workbook import and export, Today, Record, registers, deviation and service registers, audit, snapshots | Live workbook reconciled (HV-01 part 1); lock race test passed from two computers on the real share; restore into a new folder works; one real week entered as a trial |
+| **M1 Records core** | 22 Jan 2027 (week 7) | Shared folder and locking, workbook import and export, Today, Record, photo inbox with labels, registers, deviation and service registers, audit, snapshots | Live workbook reconciled (HV-01 part 1); lock race test passed from two computers on the real share; restore into a new folder works; one real week entered as a trial |
 | **M2 Widget integration** | 5 Feb 2027 (week 9) | Results inbox, both widget adapters, analysis jobs, search | Real backup from at least one acquisition PC imported; hub values equal widget values; a corrupt backup is refused |
 | **M3 Control and decisions** | 5 Mar 2027 (week 13) | Charts, baselines, limits, weekly review, deviations, release, service visits, status board, schedule generator | Fault scenarios run from warning to signed release; February Zeiss visit entered as a worked example, if it took place |
-| **M4 Ready for parallel run** | 26 Mar 2027 (week 16) | Reports, workbook comparison, Windows package, self-test, manuals | IQ/OQ record signed; HV-11 (shared use) and HV-07 (restore) passed; HV protocols approved; no open Critical or Major anomaly |
+| **M4 Ready for parallel run** | 26 Mar 2027 (week 16) | Reports, workbook comparison, visual photo comparison, Windows package, self-test, manuals | IQ/OQ record signed; HV-11 (shared use), HV-12 (photos), and HV-07 (restore) passed; HV protocols approved; no open Critical or Major anomaly |
 | **M5 Parallel run** | 29 Mar to 23 Apr 2027 (weeks 17–20) | Hub and workbook side by side for 4 weeks, next to the PSFWidget parallel run already planned for these weeks | HV-03 report: every difference explained |
 | **M6 Validated v1.0** | 21 May 2027 (week 24) | Remaining studies, V&V summary, release, cut-over | V&V summary signed; hub becomes the record; workbook frozen read-only |
 | **M7 Next cycle** | 4 Jun 2027 (week 26) | Schedule from 7 June 2027 generated, approved, and loaded | Approved schedule in the hub (HV-10) |
@@ -437,9 +465,10 @@ Consequences for this plan:
 | D-06 | **Workbook compatibility is a requirement until cut-over.** | Gives a fallback, makes the parallel run affordable, and avoids lock-in. | Proposed |
 | D-07 | **People decide.** The hub proposes status; holds, limits, baselines, qualification, and release need a named person. | Operating protocol §4, §6, and §9. | Proposed |
 | D-08 | **Analysis jobs call the widgets' command lines** in a pinned environment. | Same code path as unattended runs; a crash stays outside the hub. | Proposed |
-| D-09 | **Reuse `rrdb`'s shared-use modules and their tests** (locks, safe saving, snapshots, restore, upgrade), copied at a recorded commit; make a common package later if both keep changing. | Tested code for the riskiest part. Copying leaves `rrdb` untouched. The database handling must be adapted, because `rrdb` rebuilds its database from source files while the hub's database is the record itself. | Proposed; needs question 5 |
-| D-10 | **Identity without accounts:** operating-system account and computer are always recorded, the person is chosen from a list, and approvers confirm with a passphrase. The manager is the only approver at first. | Facility decision, 2026-12-22: a manager approves; no user system yet. This guards against mistakes, not against someone with access to the folder (RK-14). | **Decided** (details proposed) |
+| D-09 | **Reuse `rrdb`'s shared-use modules and their tests** (locks, safe saving, snapshots, restore, upgrade), copied at a recorded commit; make a common package later if both keep changing. | Tested code for the riskiest part. Copying leaves `rrdb` untouched. The database handling must be adapted, because `rrdb` rebuilds its database from source files while the hub's database is the record itself. | **Decided** (facility permission 2026-12-22) |
+| D-10 | **Identity from personal Windows logins:** account and computer are always recorded and linked to a person in the people list; approvers also confirm with a passphrase. Approvers are the manager and, when the manager is away or made the record, the director. | Facility decisions, 2026-12-22: no user system yet, but everyone has their own login. This guards against mistakes, not against someone who edits files in the folder (RK-14). | **Decided** (details proposed) |
 | D-11 | **Forms can be filled in while someone else edits**; the lock is taken only for the save (SHR-06). | `rrdb` has one person editing for a stretch. Here two operators may be at two microscopes. | Proposed: an addition to the `rrdb` model |
+| D-12 | **Photos are identified by suggestion, confirmed by a person**, with printed codes first and visual comparison second, all on the user's computer. | File names from phones carry no meaning, and staff should not have to rename files. A wrong silent match would damage the record more than an unfiled photo. | Proposed; labels need question 13 |
 
 ---
 
@@ -453,21 +482,22 @@ Consequences for this plan:
 | Where does the hub run? | Locally, no HTTP server, with conflict management like the reservation reporting tool | D-03, SHR requirements; no phone access |
 | Who approves? | A manager; there is no user system yet | D-10, REC-03, REC-11, REC-12 |
 | Licence | MIT | `LICENSE` added |
+| Data and snapshot folders; can the acquisition PCs reach both? | Yes; to be configurable at runtime | SHR-10 |
+| Own or shared Windows logins? | Each person has their own | D-10, REC-02, REC-03, REC-11 |
+| Who approves when the manager is away? | The director | D-10, DEV-04, REC-12 |
+| How do phone photos arrive? | By e-mail, then saved; names must be flexible, and automatic identification may be key | COL-04, COL-10 to COL-15, NFR-02, D-12 |
+| May `rrdb`'s shared-use code be reused under MIT? | Yes | D-09 |
 
 ### 8.2 Open
 
+Question numbers are kept when others are answered.
+
 **Before M1**
 
-1. **Folders:** which network drive holds the data folder, which *different*
-   drive holds snapshots, and can the acquisition PCs reach both?
-2. **Windows logins:** does each person have their own, or do the acquisition
-   PCs share one? With a shared login, the chosen name is the only record of
-   who did the work.
-3. **Who stands in** when the manager is away, or must approvals wait?
-4. **Phone photos:** how can they reach the drop folder (a synchronised
-   folder, cable, or e-mail)? Or is a camera at a computer enough?
-5. **`rrdb` code:** may its shared-use modules be reused here under MIT? That
-   repository is private and has no licence file.
+13. **Labels:** may small printed codes be placed beside each gauge, desiccant
+    column, objective position, and instrument?
+14. **Sample photos:** 20 to 50 existing inspection photos, as they arrive by
+    e-mail, to test names, formats, and size reduction.
 
 **Before M2**
 
@@ -500,7 +530,7 @@ and I are likelihood and impact (H, M, L).
 | ID | Risk | L | I | Controls |
 |---|---|---|---|---|
 | RK-01 | A wrong or unqualified result is taken as a pass, and a faulty instrument stays in use | M | H | ANA-03, CTL-06, CTL-07, STU-02, NFR-06 |
-| RK-02 | Results are filed under the wrong instrument, objective, or task | M | H | AST-02, ANA-04, COL-02, REC-05 |
+| RK-02 | Results or photos are filed under the wrong instrument, objective, or task | M | H | AST-02, ANA-04, COL-02, COL-11, COL-12, REC-05 |
 | RK-03 | Unlike results are trended together (lot, preset, metric definition), hiding or faking drift | M | H | ANA-06, ANA-07, ANA-08, CTL-01 |
 | RK-04 | Drift is hidden by re-baselining or by discarding failed results | L | H | CTL-05, COL-07, REC-01, SVC-05 |
 | RK-05 | Records are lost or corrupted, for example by a dropped network drive | M | H | SHR-05, REC-07, REC-08, REC-09, REC-10, NFR-04, NFR-07 |
@@ -508,14 +538,14 @@ and I are likelihood and impact (H, M, L).
 | RK-07 | Entry takes longer than in the workbook, or the hub is locked when needed, so staff stop using it | M | H | COL-01, COL-02, SHR-03, SHR-06, NFR-01, SCH-06 |
 | RK-08 | A widget update changes metrics or its database schema | H | M | NFR-09, ANA-08, STU-03 |
 | RK-09 | An acquisition PC stops delivering results unnoticed | M | M | ANA-10, NFR-06 |
-| RK-10 | Someone other than the manager approves or releases by mistake | L | H | REC-03, REC-11, DEV-04, REC-12 |
+| RK-10 | Someone other than an approver approves or releases by mistake | L | H | REC-03, REC-11, DEV-04, REC-12 |
 | RK-11 | An instrument is released after service without evidence | M | H | SVC-03, SVC-05, DEV-04 |
 | RK-12 | An expired calibration or reference makes measurements worthless | M | M | AST-04, AST-05 |
 | RK-13 | Two people change records at once, and one change is lost or overwrites the other | M | H | SHR-02, SHR-03, SHR-04, SHR-05, SHR-08, NFR-04 |
-| RK-14 | Without accounts, a record or approval carries the wrong name, or someone with folder access changes files directly | M | M | REC-01, REC-02, REC-03, REC-04, REC-09 |
+| RK-14 | Without a user system, a record is made in someone else's open Windows session, or someone with folder access changes files directly | L | M | REC-01, REC-02, REC-03, REC-04, REC-09 |
 
-RK-14 is reduced, not removed: names are asserted, not proven, and the folder's
-own permissions are the real protection. If records must meet the full identity
+RK-14 is reduced, not removed: personal Windows logins identify who was signed
+in to the computer, but the folder's own permissions are the real protection. If records must meet the full identity
 expectations of GLP for computerised systems, a user system is needed first.
 The V&V summary shall state this limit.
 
@@ -524,6 +554,7 @@ Project risks:
 | Risk | Response |
 |---|---|
 | No widget has been released or validated; MicrotubuleWidget pins PSFWidget to one commit; PowerWidget has no database yet | The hub pins exact commits, moves to releases when they exist, and labels unqualified results (CTL-07); manual power entry until PowerWidget is ready (ANA-12) |
+| The mail program reduces photos or removes their time, or phones send HEIC, whose decoder needs a licence check (NFR-12) | Test with real samples in M1 (question 14); recommend sending at actual size as JPEG |
 | The network drive does not lock or rename files reliably | The self-test and the two-computer race test run on the real drive in M1, before records depend on it |
 | Facility time is taken by service visits and widget validation | Milestones have no penalty for slipping; the workbook remains valid until M6 |
 | Scope grows towards a general laboratory system | §1.2; changes go through the requirements table |

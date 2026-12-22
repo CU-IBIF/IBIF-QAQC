@@ -57,6 +57,7 @@ every requirement named here exists.
 | SRC-23 | PowerWidget | Laser power per session with an audited database (planned); wants a common QA overview | ANA-12, AST-02, DEV-07 |
 | SRC-24 | `rrdb` shared use (SU-1 to SU-22) | Local program, shared folder, edit and maintenance locks, takeover, local copies, snapshots | SHR-01, SHR-02, SHR-03, SHR-04, SHR-05, SHR-07, SHR-08, SHR-09, REC-08 |
 | SRC-25 | Facility answers, 2026-12-22 | No server; a manager approves, no user system; MIT | SHR-01, SHR-06, REC-03, REC-11, REC-12, NFR-12 |
+| SRC-26 | Facility answers, 2026-12-22, second set | Folders set at runtime; personal logins; director as stand-in; photos by e-mail with flexible names and identification | SHR-10, REC-11, REC-12, COL-10, COL-11, COL-12, COL-13, COL-14, COL-15, NFR-02 |
 
 ---
 
@@ -82,5 +83,5 @@ protocol and the widgets' code.
 | F-13 | In the attached copy every task is "Planned" and all record sheets are empty, although 30 tasks were due before 22 December 2026. | **Answered:** an updated copy follows on 23 December. Findings F-01 to F-04 are checked again on it. |
 | F-14 | Neither widget has a release, and MicrotubuleWidget is pinned to PSFWidget commit `9c0f285e`. | The hub installs the matching pair at exact commits (NFR-09). |
 | F-15 | PowerWidget already reads the LSM 980's PM400 files of 7 December 2026 and has a draft measurement method. In that set the **561 nm laser was not measured**. | Power has a source tool, so the hub will not build its own analysis (ANA-12). Task Q01-07 asked for all lines and may need a repeat or a stated reason. |
-| F-16 | The `rrdb` repository has no licence file. | Permission is needed before its modules are reused under MIT (plan question 5). |
+| F-16 | The `rrdb` repository has no licence file. | **Answered:** the facility permits reuse of its shared-use modules here under MIT. Adding a licence file there would make this visible. |
 | F-17 | `rrdb` takes the user from the operating system and says that this is "a record, not a login check". Its lock allows one editor at a time. | Same basis for the hub, with its limits stated (plan D-10, RK-14); drafts are added so that operators do not wait for each other (D-11). |
