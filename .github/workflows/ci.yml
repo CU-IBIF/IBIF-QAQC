@@ -1,8 +1,8 @@
 name: CI
 
-# For now the Linux tests run only when this workflow is started by hand
-# (Actions > CI > Run workflow), to save Actions minutes. To bring them back,
-# list ubuntu-latest in the matrix again.
+# To save Actions minutes, tests run by themselves only on Windows with Python
+# 3.13, the version of the packaged program. Started by hand (Actions > CI > Run
+# workflow), they also run on Linux and with Python 3.12.
 
 on:
   push:
@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["windows-latest"]') }}
-        python: ["3.12", "3.13"]
+        python: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["3.12", "3.13"]') || fromJSON('["3.13"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

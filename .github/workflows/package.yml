@@ -1,13 +1,13 @@
 name: Package
 
-# For now the Linux package is built only when this workflow is started by hand
-# (Actions > Package > Run workflow), to save Actions minutes. To bring them back,
-# list ubuntu-latest in the matrix again.
+# To save Actions minutes, the Windows package is built only after a merge.
+# Started by hand (Actions > Package > Run workflow, on any branch), the Linux
+# package is built too. Do this before merging a change to the packaging or the
+# dependencies.
 
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
