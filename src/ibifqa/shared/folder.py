@@ -44,6 +44,12 @@ def version_name(version: int) -> str:
     return f"db-{version:06d}.sqlite"
 
 
+def _discard(path: Path) -> None:
+    """Remove a temporary file; failing to must not hide why it is being removed."""
+    with contextlib.suppress(OSError):
+        path.unlink(missing_ok=True)
+
+
 class DataFolder:
     """One data folder, with this computer's local copies.
 
@@ -124,7 +130,7 @@ class DataFolder:
                 self._check(tmp, version)
                 tmp.replace(path)
             finally:
-                tmp.unlink(missing_ok=True)
+                _discard(tmp)
             self._prune(self.local, version, keep=1)
             return version, path
         raise SharedError("The records keep changing; try again.")
@@ -235,10 +241,9 @@ class DataFolder:
             self._prune(self.home / "db", base + 1, keep=KEEP_VERSIONS)
             return result
         finally:
-            work.unlink(missing_ok=True)
+            _discard(work)
             if upload is not None:
-                with contextlib.suppress(OSError):
-                    upload.unlink(missing_ok=True)
+                _discard(upload)
 
     def _is_newest(self, target: Path) -> bool:
         """Whether a file just published is the newest, or the next one was built on it.

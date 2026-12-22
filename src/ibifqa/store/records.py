@@ -290,13 +290,14 @@ def verify(path: Path) -> int:
         if connection.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise StoreError("the database file is damaged")
         previous, count = "", 0
-        rows = connection.execute(
-            f"SELECT {_COLUMNS}, previous_hash, hash FROM revision ORDER BY seq"
-        )
-        for count, row in enumerate(rows, start=1):
-            if row[0] != count or row[11] != previous or _hash(previous, row[:11]) != row[12]:
-                raise StoreError(f"revision {row[0]} was changed outside the hub")
-            previous = row[12]
+        # Closed even after an error: Windows does not let go of the file otherwise.
+        with contextlib.closing(connection.cursor()) as rows:
+            rows.execute(f"SELECT {_COLUMNS}, previous_hash, hash FROM revision ORDER BY seq")
+            for row in rows:
+                count += 1
+                if row[0] != count or row[11] != previous or _hash(previous, row[:11]) != row[12]:
+                    raise StoreError(f"revision {row[0]} was changed outside the hub")
+                previous = row[12]
         last = connection.execute(
             "SELECT last_seq FROM publication ORDER BY version DESC LIMIT 1"
         ).fetchone()
