@@ -119,6 +119,8 @@ were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
   result still shows the image's name for checking.
 - A new schedule has no service visits and no validation work; their dates are
   added by hand.
+- No release has been made yet, so there is no download. The workflow that makes
+  one runs only on a version tag and has not run.
 - The Windows package is not signed, so Windows may warn about it.
 - The self-test cannot show how two computers share a drive; `ibifqa race` does.
 - Microscope images are checked but not copied into snapshots.
