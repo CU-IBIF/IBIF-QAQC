@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import network
 from ibifqa.shared import files, folder, home, locks, snapshots
 from ibifqa.shared.folder import ConflictError, DataFolder, version_name
 from ibifqa.shared.identity import Actor
@@ -523,6 +524,32 @@ def test_snapshot_and_restore(shared: DataFolder, ann: Session, tmp_path: Path) 
     assert restored.version() == 2
     with pytest.raises(SharedError, match="empty"):
         snapshots.restore(taken.path, new)
+
+
+@pytest.mark.req("REC-08", "SHR-10")
+def test_snapshot_between_network_drives(
+    shared: DataFolder, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("backup", "new"):
+        (tmp_path / name).mkdir()
+    target, new = network(tmp_path / "backup"), network(tmp_path / "new")
+    opened: list[Path] = []
+    verify = records.verify
+
+    def note(path: Path, *, old: bool = False) -> int:
+        opened.append(path)
+        return verify(path, old=old)
+
+    monkeypatch.setattr(records, "verify", note)
+    there = DataFolder(network(shared.home), tmp_path / "pc4")
+    session = Session(there.home)
+    there.change(session, ANN, "a", put("a"))
+    session.stop()
+    taken = snapshots.create(there, target)
+    assert snapshots.restore(taken.path, new) == 1
+    assert len(opened) >= 2
+    # SQLite does not open a database by its network address.
+    assert not any(p.is_relative_to(f) for p in opened for f in (target, new, there.home))
 
 
 @pytest.mark.req("REC-08")

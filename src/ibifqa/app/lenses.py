@@ -8,6 +8,7 @@ from typing import Any
 
 import streamlit as st
 
+from ibifqa.app import pictures
 from ibifqa.app.context import PROBLEMS, Context
 from ibifqa.photos.catalogue import FACILITY, Catalogue
 from ibifqa.photos.engraving import read_barrel
@@ -57,9 +58,8 @@ def _card(ctx: Context, record: Record) -> None:
             photo = collect.previous_photo(ctx.reader, record.id, view)
             if photo:
                 taken = str(photo.data["taken"] or photo.at)[:10]
-                column.image(
-                    str(ctx.folder.home / photo.data["stored"]), caption=f"{view}, {taken}"
-                )
+                stored = str(photo.data["stored"])
+                pictures.show(column, stored, ctx.folder.home / stored, f"{view}, {taken}")
         with text.expander("Take off the list"):
             reason = st.text_input("Reason", key=f"lens.why.{record.id}")
             if st.button(
@@ -87,8 +87,8 @@ def _add(ctx: Context, catalogue: Catalogue, asset: str) -> None:
         st.error(str(exc))
         return
     if top:
-        left.image(top.getvalue())
-    right.image(side.getvalue())
+        pictures.show(left, top.file_id, top.getvalue())
+    pictures.show(right, side.file_id, side.getvalue())
     read = read_barrel(texts)
     if read is None:
         st.warning("The magnification and NA could not be read. Please type them.")

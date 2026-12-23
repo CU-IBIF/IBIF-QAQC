@@ -17,7 +17,7 @@ import streamlit as st
 from ibifqa import __version__
 from ibifqa.adapters import workbook
 from ibifqa.adapters.layout import BY_KIND, SHEETS, Type
-from ibifqa.app import filing
+from ibifqa.app import filing, pictures
 from ibifqa.app import results as result_page
 from ibifqa.app.context import PROBLEMS, Context, flash, sessions
 from ibifqa.app.decisions import sign_box
@@ -536,7 +536,7 @@ def _confirm(
             found = replace(found, reasons=(why, *found.reasons))
         with st.container(border=True):
             picture, before, answer = st.columns([2, 2, 3])
-            picture.image(str(photo.path), caption=photo.name)
+            pictures.show(picture, photo.sha256, photo.path, photo.name)
             with answer:
                 if found.point:
                     st.write(f"Suggested: **{catalogue.title(found.point)}**")
@@ -572,10 +572,9 @@ def _confirm(
             view = _view(photo, catalogue, point) if point else ""
             earlier = collect.previous_photo(ctx.reader, point, view) if point else None
             if earlier:
-                before.image(
-                    str(ctx.folder.home / earlier.data["stored"]),
-                    caption=f"Previous: {str(earlier.data.get('taken') or earlier.at)[:10]}",
-                )
+                stored = str(earlier.data["stored"])
+                when = str(earlier.data.get("taken") or earlier.at)[:10]
+                pictures.show(before, stored, ctx.folder.home / stored, f"Previous: {when}")
 
     def apply(writer: Any) -> None:
         for photo, point, task, found, view in confirmed:
