@@ -103,18 +103,26 @@ def _new(ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets
     )
     if unknown:
         _map(ctx, unknown)
+    lasers = results.unknown_lasers(ctx.reader, backups)
+    if lasers:
+        _map_lasers(ctx, lasers)
     waiting = [n for n in results.pending(ctx.reader, backups) if n.asset is not None]
     if waiting:
         _file(ctx, waiting, backups, metrics)
-    elif not unknown:
+    elif not unknown and not lasers:
         st.success("Every result is filed." if found else "There are no backups yet.")
     _waiting(ctx, backups)
     count = results.to_refresh(ctx.reader, backups)
     if count:
+        try:
+            forms = ctx.forms()
+        except PROBLEMS as exc:
+            st.error(str(exc))
+            return
         st.write(f"{count} filed result(s) were changed in a widget, or can now be paired.")
         if st.button("Take over", disabled=ctx.blocked, help=ctx.why) and ctx.save(
             "refresh results",
-            lambda w: results.refresh(w, backups),
+            lambda w: results.refresh(w, backups, metrics, forms),
             f"{count} result(s) were updated.",
         ):
             st.rerun()
@@ -221,6 +229,41 @@ def _assign(instrument: str, asset: str, options: list[str]) -> Callable[[Writer
     return lambda writer: results.map_instrument(writer, instrument, asset, options)
 
 
+def _map_lasers(ctx: Context, lasers: list[tuple[str, str]]) -> None:
+    """Ask once which laser line each of PowerWidget's lasers is (AST-02)."""
+    st.write("**Which laser lines are these?** Asked once for each; correct a name if needed.")
+    table = pd.DataFrame(
+        [
+            {
+                "instrument": results.asset_of(ctx.reader, instrument),
+                "laser": laser,
+                "line": results.guess_line(ctx.reader, instrument, laser),
+            }
+            for instrument, laser in lasers
+        ]
+    )
+    edited = st.data_editor(
+        table,
+        hide_index=True,
+        disabled=["instrument", "laser"],
+        column_config={
+            "instrument": "Instrument",
+            "laser": "Laser in PowerWidget",
+            "line": st.column_config.TextColumn("Laser line in the hub"),
+        },
+        key="lasers." + str(hash(tuple(lasers))),
+    )
+    lines = {i: str(n or "") for i, n in zip(lasers, edited["line"], strict=True)}
+    if st.button(
+        f"Save {len(lines)} laser line(s)", disabled=ctx.blocked, help=ctx.why
+    ) and ctx.save(
+        "laser lines",
+        lambda w: results.map_lasers(w, lines),
+        "The laser lines were saved.",
+    ):
+        st.rerun()
+
+
 def _file(
     ctx: Context,
     waiting: list[results.New],
@@ -253,7 +296,7 @@ def _file(
             "day": st.column_config.DateColumn("Taken", format="D MMM"),
             "asset": "Instrument",
             "mode": "Mode",
-            "name": "Image",
+            "name": "Image or file",
             "result": "Result",
             "task": st.column_config.SelectboxColumn("Task", options=tasks),
             "why": st.column_config.TextColumn("Why this task", width="medium"),
@@ -288,7 +331,15 @@ def _file(
 def _short(session: widgets.Row, metrics: dict[str, results.Metric]) -> str:
     """Return the main values of a session in one line."""
     parts = []
-    for channel in session["channels"]:
+    if session["tool"] == widgets.PW:
+        for channel in session["channels"]:
+            power = channel["metrics"].get("power_mw")
+            if power is not None:
+                out = f" (excluded: {channel['excluded']})" if channel["excluded"] else ""
+                parts.append(f"{channel['key']}: {power['value']:.4g} {power['unit']}{out}")
+        if session["missing"]:
+            parts.append(f"not measured: {', '.join(session['missing'])}")
+    for channel in session["channels"] if session["tool"] != widgets.PW else ():
         shown = [f"{channel['accepted']} accepted"]
         for name in ("fwhm_x_um", "fwhm_z_um", "lateral_width_mean"):
             value = channel["metrics"].get(name, {}).get(metrics[name].value)
@@ -306,12 +357,17 @@ def _report(ctx: Context, backups: list[widgets.Results]) -> None:
     """Find and check the widget's report of one image (ANA-11)."""
     sessions = ctx.reader.all(results.SESSION)
     names = sorted({str(r.data["file_name"]) for r in sessions})
-    chosen = st.selectbox("Widget report of", names, index=None, placeholder="Choose an image")
+    chosen = st.selectbox(
+        "Widget report of", names, index=None, placeholder="Choose an image or file"
+    )
     if chosen is None:
         return
     try:
+        mine = {r.id for r in sessions if r.data["file_name"] == chosen}
         found = widgets.reports(folders(ctx), chosen)
-        approvals = [a for b in backups for a in b.approvals]
+        issued = [r for b in backups for r in b.reports if r["uuid"] in mine]
+        found += [p for p in widgets.listed(folders(ctx), issued) if p not in found]
+        approvals = [a for b in backups for a in b.approvals if a.get("uuid") in {None, *mine}]
         for path in found:
             good, text = widgets.signature(path, sha256(path), approvals)
             icon = {True: ":material/verified:", False: ":material/error:", None: ""}[good]
@@ -323,7 +379,7 @@ def _report(ctx: Context, backups: list[widgets.Results]) -> None:
         st.error(f"The reports cannot be read: {exc}")
         return
     if not found:
-        st.info("No report with this image's name is in the result folders.")
+        st.info("No report of this result is in the result folders.")
 
 
 def workstation() -> None:
@@ -366,7 +422,7 @@ def setting(ctx: Context) -> None:
     st.subheader("Widget results")
     current = "\n".join(map(str, folders(ctx)))
     typed = st.text_area(
-        "Folders with the backups and reports of PSFWidget and MicrotubuleWidget, one per line",
+        "Folders with the backups and reports of the widgets, one per line",
         current,
     )
     wanted = [line.strip() for line in typed.splitlines() if line.strip()]

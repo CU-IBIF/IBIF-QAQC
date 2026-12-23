@@ -1,6 +1,6 @@
 # Status of milestones M1 to M5
 
-As of 2026-12-22. "Works" means built and covered by automated tests on
+As of 2026-12-23. "Works" means built and covered by automated tests on
 made-up data, not validated.
 
 ## Works
@@ -27,6 +27,7 @@ made-up data, not validated.
 | Widget backups checked and read in a process of their own; values unchanged; other versions refused with a reason | ANA-01 to ANA-03, NFR-05, NFR-06, NFR-09 |
 | Results matched to their task by the image itself, its name, or its date, and confirmed in one table; the PSF index, Intensity, and BPAE pairs sheets are then filled | ANA-04, AST-02, REP-02 |
 | History only of comparable results; both SR ratios with their direction | ANA-06 to ANA-08 |
+| Laser power read from PowerWidget's backups; its instruments and lasers assigned once on the Results page; sessions that were computed again taken over; the Measurements sheet filled, with values typed by hand charted apart as "Readings" | ANA-12, AST-02 |
 | Computers that stopped delivering; widget reports and their signatures | ANA-10, ANA-11 |
 | Search by any words | REC-06 |
 | Workflow with a separate analysis workstation: images waiting for analysis, start of the widgets there only, in a process of their own | ANA-05, ANA-13, NFR-14 |
@@ -52,13 +53,17 @@ made-up data, not validated.
 | Package without Python, built and tried for a release, or when started by hand | SHR-09 |
 | Response with five years of data and five sessions (below) | NFR-03 |
 
-Supported widget databases: PSFWidget version 2 and MicrotubuleWidget
-version 1. The tests read backups that both widgets wrote themselves, from
-simulated images or made-up values (`tools/widget_samples.py`).
+Supported widget databases: PSFWidget version 2, MicrotubuleWidget version 1,
+and PowerWidget version 1. The tests read backups that the widgets wrote
+themselves, from simulated images, simulated power files, or made-up values
+(`tools/widget_samples.py`).
 
-Everything planned for M1 to M4 is built, except reading PowerWidget (ANA-12):
-it has no database yet, and plans one for its milestone M1 on 2027-01-22. Until
-then power is entered by hand; such values are kept apart as "Readings".
+PowerWidget's database is that of commit `57ff352` in its
+[pull request 5](https://github.com/CU-IBIF/PowerWidget/pull/5), which was not
+merged on 2026-12-23. If the database version changes before the merge, the hub refuses the backup with a
+reason until it is adapted.
+
+Everything planned for M1 to M4 is built.
 
 **Response**, measured on one computer with four cores and a local disk: 15,483
 entries (260 weeks), five sessions at once, 166 pages and 30 saves. 95% of pages
@@ -70,7 +75,7 @@ were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
 | Milestone | Open evidence |
 |---|---|
 | M1 | Reconciliation of the live workbook, a restore, one real week as a trial |
-| M2 | A real backup from the analysis workstation, checked against the widget |
+| M2 | A real backup of each widget from the analysis workstation, checked against the widget |
 | M3 | Fault scenarios with facility staff, from warning to signed release |
 | M4 | Signed installation check on each computer; HV-02, HV-07, HV-11, HV-12; [protocols](validation/PROTOCOLS.md) approved |
 | M5 | The [parallel run](validation/PARALLEL_RUN.md) itself, 29 March to 23 April 2027. Protocol, comparison, sample, and report template are ready |
@@ -109,6 +114,13 @@ were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
   have to be ticked by hand.
 - MicrotubuleWidget does not record exposure or laser power, so its signal level
   is kept but not shown over time.
+- PowerWidget does not store whether a power passed. The hub works out only the
+  comparison with the specified minimum; the control rules are the hub's own.
+- PowerWidget's events, such as a laser replacement, are not read. A new baseline
+  is set in the hub.
+- As long as no set point is recorded for a laser, its chart says "do not compare".
+- The button **Analyse new images** does not start PowerWidget; its own schedule
+  does.
 - Without a baseline and a limit every result stays Baseline or Pending. A
   baseline takes at least 5 comparable results; 20 are wanted.
 - The hub cannot tell a microscope's computer from another one. It starts an

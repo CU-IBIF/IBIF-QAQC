@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -16,21 +17,29 @@ from typing import Any
 import yaml
 
 from ibifqa.adapters.layout import BY_KIND
-from ibifqa.adapters.widgets import MT, PSF, SBR, Results, Source
+from ibifqa.adapters.widgets import MT, PSF, PW, SBR, Results, Source, power_key
 from ibifqa.adapters.workbook import EXTRA
 from ibifqa.photos.catalogue import FACILITY, Catalogue
-from ibifqa.services.collect import Forms
+from ibifqa.services.collect import POWER, SOURCE, Forms, from_widget
 from ibifqa.services.imagefiles import task_in_name
 from ibifqa.services.registers import material_problem, same_instrument
 from ibifqa.services.schedule import RuleError, due, is_open
 from ibifqa.store.records import Reader, Record, Writer
 
 SESSION, PAIR, INSTRUMENT = "widget_session", "widget_pair", "widget_instrument"
+LASER = "widget_laser"
 FOLDERS = "result_folders"
-CODES = {PSF: ("FAST", "PSF", "PRE", "POST", "VALID"), MT: ("PAIR", "PRE", "POST", "VALID")}
+CODES = {
+    PSF: ("FAST", "PSF", "PRE", "POST", "VALID"),
+    MT: ("PAIR", "PRE", "POST", "VALID"),
+    PW: ("MONTH", "PRE", "POST", "VALID"),
+}
 """Tests whose tasks a widget's results can belong to."""
 
 NEAR_DAYS = 7
+SAME_LINE_NM = 5
+"""Laser lines this close may be one line under two names, such as 639 and 640."""
+
 LATE_HOURS = 72
 """A computer whose newest backup is older is pointed out; it spans a weekend."""
 
@@ -110,6 +119,66 @@ def guess_asset(instrument_id: str, catalogue: Catalogue) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def line_of(reader: Reader, instrument_id: str, laser: str) -> str | None:
+    """Return the laser line a widget's laser ID stands for, if someone has said so."""
+    record = reader.get(LASER, f"{instrument_id}/{laser}")
+    return None if record is None else str(record.data["line"])
+
+
+def unknown_lasers(reader: Reader, results: Iterable[Results]) -> list[tuple[str, str]]:
+    """Return the measured lasers without a line, as instrument ID and laser ID."""
+    found = {
+        (s["instrument_id"], c["laser"])
+        for b in results
+        for s in b.sessions
+        if s["tool"] == PW and asset_of(reader, s["instrument_id"]) is not None
+        for c in s["channels"]
+    }
+    return sorted(f for f in found if line_of(reader, *f) is None)
+
+
+def map_lasers(writer: Writer, lines: Mapping[tuple[str, str], str]) -> None:
+    """Say which laser line each laser ID stands for (AST-02)."""
+    for (instrument, laser), given in lines.items():
+        line = given.strip()
+        if not line:
+            raise RuleError(f"Give the line of laser {laser} of {instrument}.")
+        key = f"{instrument}/{laser}"
+        record = writer.get(LASER, key)
+        data = {"instrument": instrument, "laser": laser, "line": line}
+        if record is None or record.data != data:
+            reason = "mapping changed" if record else ""
+            writer.put(LASER, key, data, base=record.revision if record else 0, reason=reason)
+    for instrument in {i for i, _ in lines}:
+        used = [r.data["line"] for r in writer.of(LASER, "instrument", instrument)]
+        if twice := sorted({u for u in used if used.count(u) > 1}):
+            raise RuleError(f"Two lasers of {instrument} cannot both be {', '.join(twice)}.")
+
+
+def guess_line(reader: Reader, instrument_id: str, laser: str) -> str:
+    """Return the line as people wrote it for this instrument, else the widget's own ID."""
+    asset = asset_of(reader, instrument_id)
+    same = same_instrument(reader, asset) if asset else frozenset()
+    typed = {
+        str(m.data["channel"])
+        for m in reader.all("measurement")
+        if m.data.get("metric") == POWER
+        and m.data.get("asset") in same
+        and m.data.get("channel")
+        and not from_widget(m)
+    }
+
+    def number(text: str) -> int | None:
+        found = re.search(r"\d{3,4}", text)
+        return int(found[0]) if found else None
+
+    wanted = number(laser)
+    if laser in typed or wanted is None:
+        return laser
+    near = [t for t in typed if (n := number(t)) and abs(n - wanted) <= SAME_LINE_NM]
+    return near[0] if len(near) == 1 else laser
+
+
 # --------------------------------------------------------------------- matching
 
 
@@ -128,6 +197,8 @@ class New:
 def taken(session: Mapping[str, Any]) -> date:
     """Return the local day a session was acquired."""
     moment = datetime.fromisoformat(session["acquired"])
+    if moment.tzinfo is None and session.get("tool") == PW:
+        return moment.date()  # the clock of the computer with the meter
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone().date()
 
 
@@ -149,10 +220,14 @@ def _match(reader: Reader, session: Row, tasks: dict[str, Record], by_hash: dict
     asset = asset_of(reader, session["instrument_id"])
     if asset is None:
         return New(session, None, None, False, "say first which instrument this is")
+    if any(line_of(reader, session["instrument_id"], i) is None for i in _lasers(session)):
+        return New(session, None, None, False, "say first which lines its lasers are")
     same = same_instrument(reader, asset)
-    named, why = by_hash.get(session["file_sha256"] or ""), "the filed image is the same file"
-    if named is None:
-        named, why = task_in_name(session["file_name"]), "task ID in the file name"
+    several, why = _named(session, by_hash)
+    if len(several) > 1:
+        text = f"its files belong to different tasks: {', '.join(sorted(several))}"
+        return New(session, asset, None, False, text)
+    named = next(iter(several), None)
     if named in tasks:
         if tasks[named].data["asset"] not in same:
             other = tasks[named].data["asset"]
@@ -171,6 +246,26 @@ def _match(reader: Reader, session: Row, tasks: dict[str, Record], by_hash: dict
     if near and (len(near) == 1 or near[0][0] < near[1][0]):
         return New(session, asset, near[0][1], False, "nearest due date; please check")
     return New(session, asset, None, False, "no single task fits")
+
+
+def _lasers(session: Mapping[str, Any]) -> set[str]:
+    return {c["laser"] for c in session["channels"]} if session["tool"] == PW else set()
+
+
+def _named(session: Row, by_hash: Mapping[str, str]) -> tuple[set[str], str]:
+    """Return the tasks that a session's own files name, and how."""
+    if session["tool"] != PW:
+        filed = by_hash.get(session["file_sha256"] or "")
+        if filed is not None:
+            return {filed}, "the filed image is the same file"
+        named = task_in_name(session["file_name"])
+        return ({named} if named else set()), "task ID in the file name"
+    filed_as = {by_hash[f["sha256"]] for f in session["files"] if f["sha256"] in by_hash}
+    if filed_as:
+        return filed_as, "a filed file is the same"
+    # The meter's program names the files itself, so the task is often in a folder's name.
+    parts = [p for f in session["files"] for p in PureWindowsPath(f["path"]).parts]
+    return {t for p in parts if (t := task_in_name(p))}, "task ID in the file or folder name"
 
 
 IMAGES = (".czi", ".nd2", ".lif", ".tif", ".tiff")
@@ -234,27 +329,56 @@ def file_sessions(
                 f"{session['file_name']} is from {asset}, but {task_id} is for "
                 f"{task.data['asset']}."
             )
-        data = {
-            **session,
-            "asset": asset,
-            "task": task_id,
-            "definitions": {
-                m: metrics[m].version
-                for c in session["channels"]
-                for m in c["metrics"]
-                if m in metrics
-            },
-        }
-        _reference(writer, data, forms)
+        data = _to_file(writer, session, asset, task_id, metrics, forms)
         writer.put(SESSION, session["uuid"], data, base=0)
         if session["tool"] == PSF:
             _psf_rows(writer, data)
-    refresh(writer, results)
+        elif session["tool"] == PW:
+            _power_rows(writer, data)
+    refresh(writer, results, metrics, forms)
+
+
+def _to_file(
+    writer: Writer,
+    session: Row,
+    asset: str,
+    task_id: str,
+    metrics: Mapping[str, Metric],
+    forms: Forms,
+) -> Row:
+    data = {
+        **session,
+        "asset": asset,
+        "task": task_id,
+        "definitions": {
+            m: metrics[m].version
+            for c in session["channels"]
+            for m in c["metrics"]
+            if m in metrics
+        },
+    }
+    if session["tool"] == PW:
+        data["channels"] = [_on_line(writer, session, c) for c in session["channels"]]
+    _reference(writer, data, forms)
+    return data
+
+
+def _on_line(reader: Reader, session: Row, channel: Row) -> Row:
+    """Name a channel by the hub's laser line; the widget's own ID stays beside it."""
+    line = line_of(reader, session["instrument_id"], channel["laser"])
+    if line is None:
+        raise RuleError(
+            f"Laser {channel['laser']} of {session['instrument_id']} has not been assigned "
+            "to a line."
+        )
+    return {**channel, "key": power_key(line, channel["set_point"])}
 
 
 def _reference(writer: Writer, data: Row, forms: Forms) -> None:
     """Note the slide and its lot, and whether it was valid (AST-04, AST-05)."""
     slide = data.get("slide") or forms.references.get(data["tool"])
+    if data["tool"] == PW:
+        slide = _meter(writer, data.get("lot")) or forms.references.get(POWER)
     if not slide:
         return
     record = writer.get("material", str(slide))
@@ -265,15 +389,30 @@ def _reference(writer: Writer, data: Row, forms: Forms) -> None:
         data["reference_problem"] = problem
 
 
-def refresh(writer: Writer, results: Sequence[Results]) -> int:
-    """Take over later exclusions and new pairs of sessions already filed; return how many."""
+def _meter(reader: Reader, serial: str | None) -> str | None:
+    """Return the only entry of the Materials register with a sensor's serial number."""
+    if not serial:
+        return None
+    word = re.compile(rf"(?<!\w){re.escape(serial)}(?!\w)")
+    found = [r.id for r in reader.all("material") if word.search(str(r.data.get("lot") or ""))]
+    return found[0] if len(found) == 1 else None
+
+
+def refresh(
+    writer: Writer, results: Sequence[Results], metrics: Mapping[str, Metric], forms: Forms
+) -> int:
+    """Take over what changed in sessions already filed, and new pairs; return how many."""
     changed = 0
     for backup in results:
         for session in backup.sessions:
             record = writer.get(SESSION, session["uuid"])
-            if record is not None and _excluded(record.data) != _excluded(session):
+            if record is None or not _changed(writer, record.data, session):
+                continue
+            if session["tool"] == PW:
+                _replace(writer, record, session, backup.sha256, metrics, forms)
+            else:
                 _exclude(writer, record, session, backup.sha256)
-                changed += 1
+            changed += 1
         for pair in backup.pairs:
             changed += _file_pair(writer, pair, backup.sha256)
     return changed
@@ -287,7 +426,7 @@ def to_refresh(reader: Reader, results: Sequence[Results]) -> int:
     for backup in results:
         for session in backup.sessions:
             record = sessions.get(session["uuid"])
-            count += record is not None and _excluded(record.data) != _excluded(session)
+            count += record is not None and _changed(reader, record.data, session)
         for pair in backup.pairs:
             record = pairs.get(pair["uuid"])
             if record is None:
@@ -295,6 +434,39 @@ def to_refresh(reader: Reader, results: Sequence[Results]) -> int:
             else:
                 count += record.data["excluded"] != pair["excluded"]
     return count
+
+
+def _changed(reader: Reader, filed: Mapping[str, Any], session: Row) -> bool:
+    """Whether the widget has something newer to say about a filed session.
+
+    PowerWidget computes a session again when a file is added or a setting changes.
+    An older backup never replaces a newer result.
+    """
+    if session["tool"] == PW:
+        old, new = ((s["recorded"], s["computation"]) for s in (filed, session))
+        if new < old or any(
+            line_of(reader, session["instrument_id"], i) is None for i in _lasers(session)
+        ):
+            return False
+        if new > old:
+            return True
+    return _excluded(filed) != _excluded(session)
+
+
+def _replace(
+    writer: Writer,
+    record: Record,
+    session: Row,
+    backup: str,
+    metrics: Mapping[str, Metric],
+    forms: Forms,
+) -> None:
+    """Take over a session PowerWidget computed again; the earlier revision stays on record."""
+    place = (record.data["asset"], record.data["task"])
+    data = _to_file(writer, {**session, "backup_sha256": backup}, *place, metrics, forms)
+    reason = f"changed in the widget (backup {backup[:12]})"
+    writer.put(SESSION, record.id, data, base=record.revision, reason=reason)
+    _power_rows(writer, data, reason)
 
 
 def _excluded(data: Mapping[str, Any]) -> list[Any]:
@@ -377,6 +549,44 @@ def _psf_rows(writer: Writer, data: Row) -> None:
             n=bright["n"],
         )
         writer.put("intensity", f"INT-{data['uuid']}-{channel['index']}", row, base=0)
+
+
+def _power_id(session: str, channel: Mapping[str, Any]) -> str:
+    return f"PWR-{session}-{channel['index']}"
+
+
+def _power_rows(writer: Writer, data: Row, reason: str = "") -> None:
+    """Fill the Measurements sheet, each row marked as PowerWidget's (ANA-12)."""
+    old = {r.id: r for r in writer.of("measurement", "session", data["uuid"])}
+    meter = writer.get("material", str(data.get("slide")))
+    method = data["method"]
+    names = [f"{method['id']} revision {method['revision']}" if method["id"] else "no method"]
+    names.append(f"profile {str(data['profile_sha256'])[:12]}")
+    for channel in data["channels"]:
+        power = channel["metrics"].get("power_mw")
+        if power is None:
+            continue
+        row = _row(
+            "measurement",
+            data,
+            metric=POWER,
+            objective=data["mode"],
+            channel=channel["key"],
+            value=power["value"],
+            unit=power["unit"],
+            preset=", ".join(names),
+            meter=data.get("slide"),
+            calibration_due=meter.data.get("due") if meter else None,
+            raw="; ".join(f"{f['name']} (SHA-256 {f['sha256'][:12]})" for f in data["files"]),
+            assessment="Invalid" if _why_excluded(data, channel) else "Pending",
+        )
+        row[EXTRA] = {**row.get(EXTRA, {}), SOURCE: PW}
+        key = _power_id(data["uuid"], channel)
+        before = old.pop(key, None)
+        writer.put("measurement", key, row, base=before.revision if before else 0, reason=reason)
+    for gone in old.values():  # such as a set point that was not known before
+        row = {**gone.data, "assessment": "Invalid"}
+        writer.put("measurement", gone.id, row, base=gone.revision, reason=reason)
 
 
 def _file_pair(writer: Writer, pair: Row, backup: str) -> bool:
@@ -540,6 +750,10 @@ def history(reader: Reader, metrics: Mapping[str, Metric]) -> list[Series]:
             )
             kind, start = ("intensity", "INT") if metric.settings else ("psf", "PSF")
             own = [(kind, f"{start}-{record_id}-{channel['index']}")]
+            if metric.tool == PW:
+                own = (
+                    [("measurement", _power_id(record_id, channel))] if name == "power_mw" else []
+                )
             point = Point(
                 day,
                 value,
@@ -575,6 +789,8 @@ def _add_reading(
 ) -> None:
     data = record.data
     value = data.get("value")
+    if from_widget(record):
+        return  # its session has the series; a person's readings stay apart (ANA-12)
     if isinstance(value, bool) or not isinstance(value, int | float):
         return
     day = date.fromisoformat(str(data.get("date") or record.at)[:10])

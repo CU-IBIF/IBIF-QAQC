@@ -29,7 +29,7 @@ the network drive, as the
 
 The hub **does not measure images itself**. PSFWidget stays authoritative for
 PSF and bead brightness, MicrotubuleWidget for microtubule widths, and
-PowerWidget, once it stores results, for laser power.
+PowerWidget for laser power.
 
 ### 1.1 In scope (v1.0)
 
@@ -171,7 +171,7 @@ corrections add a revision and the original stays readable.
 | ANA-09 | The system shall compute derived values of hub-recorded measurements (power relative to baseline, grid scale error by axis, CO₂ error) from the stored readings, and store the formula version. | M | M3 | UN-04 |
 | ANA-10 | The system shall show when each analysis workstation last delivered results, the widgets' `STATUS.json` state, and flag one that is late. | S | M2 | UN-03, UN-16 |
 | ANA-11 | The system shall link to the widget report (HTML or PDF) of each session, and show the hash check of a signed report. | S | M2 | UN-09, UN-14 |
-| ANA-12 | The system shall read PowerWidget results in the same way once PowerWidget has a database; until then power readings are entered by hand, and both kinds shall be told apart. | S | M4 | UN-03, UN-04 |
+| ANA-12 | The system shall read PowerWidget results in the same way as those of the other widgets. Power readings can still be entered by hand, and both kinds shall be told apart. | S | M4 | UN-03, UN-04 |
 | ANA-13 | The system shall list the filed bead and BPAE images that have no result yet, with their folder and the day they were filed, until their task has one. | M | M3 | UN-18, UN-03 |
 
 ### 3.5 Baselines and control (CTL)
@@ -276,7 +276,7 @@ Numbers marked † are proposals to be approved at M0.
 | NFR-06 | **Failure handling:** a corrupt backup, unreachable share, or failed analysis shall be reported with its cause, shall not stop other jobs, and shall never appear as a pass. | M | M2 | UN-05, UN-16 |
 | NFR-07 | **Recovery:** after loss of the data folder, records shall be restorable to the last snapshot (at most one day of editing lost†) within one working day†. | M | M4 | UN-11 |
 | NFR-08 | **Configuration:** assets, cadences, forms, metrics, and the people list shall be data or versioned files, changeable without code changes; the version in force shall be recorded with each result. | M | M1 | UN-16, UN-09 |
-| NFR-09 | **Compatibility:** the hub shall declare the supported PSFWidget and MicrotubuleWidget versions and database schema versions, and refuse others with a clear message. | M | M2 | UN-03, UN-16 |
+| NFR-09 | **Compatibility:** the hub shall declare the supported PSFWidget, MicrotubuleWidget, and PowerWidget versions and database schema versions, and refuse others with a clear message. | M | M2 | UN-03, UN-16 |
 | NFR-10 | **Installation check:** a `selftest` command shall exercise database, widgets, snapshots, and the shared drive's locking and renaming, and write an IQ/OQ record. | M | M4 | UN-15, UN-16 |
 | NFR-11 | **Maintainability:** business rules shall be in a package with no Streamlit import, typed, with at least 85% line coverage. | S | M1 | UN-16 |
 | NFR-12 | **Licensing:** dependencies shall be compatible with the MIT licence of this repository. | M | M0 | UN-16 |
@@ -398,7 +398,7 @@ the move and the record, the page finds the file and offers to record it.
 | `ibifqa.store` | SQLite schema, append-only triggers, revisions, migrations |
 | `ibifqa.shared` | Data folder, sessions, edit and maintenance locks, local copies, publishing, snapshots, restore (from `rrdb`, D-09) |
 | `ibifqa.services` | Schedule, collection, baselines, deviations, service, signatures; every permission check |
-| `ibifqa.adapters` | PSFWidget, MicrotubuleWidget, later PowerWidget (backup reader, command-line runner), workbook import and export |
+| `ibifqa.adapters` | PSFWidget, MicrotubuleWidget, PowerWidget (backup reader), command-line runner, workbook import and export |
 | `ibifqa.photos` | Inbox, reading barrel text, name and time matching |
 | `ibifqa.worker` | Local job process for imports and analyses |
 | `ibifqa.reports` | What reports say, their charts, HTML and PDF, and issuing |
@@ -628,7 +628,7 @@ Project risks:
 
 | Risk | Response |
 |---|---|
-| No widget has been released or validated; MicrotubuleWidget pins PSFWidget to one commit; PowerWidget has no database yet | The hub pins exact commits, moves to releases when they exist, and labels unqualified results (CTL-07); manual power entry until PowerWidget is ready (ANA-12) |
+| No widget has been released or validated; MicrotubuleWidget pins PSFWidget to one commit; PowerWidget's database is not merged yet | The hub pins exact commits, moves to releases when they exist, and labels unqualified results (CTL-07); power can still be entered by hand (ANA-12) |
 | Exporting to PNG or TIFF drops the time taken, or a photo arrives reduced | COL-14 warns; the barrel text still identifies the photo, but a top face cannot be paired; checked at the facility in M1 (question 14) |
 | The network drive does not lock or rename files reliably | The self-test and the two-computer race test run on the real drive in M1, before records depend on it |
 | Facility time is taken by service visits and widget validation | Milestones have no penalty for slipping; the workbook remains valid until M6 |

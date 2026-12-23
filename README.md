@@ -33,7 +33,7 @@ person editing at a time.
 | Where | What |
 |---|---|
 | Microscope | Take the image and save it in the image folder, with a name that starts with the task ID. Nothing else runs there. |
-| Analysis workstation | PSFWidget and MicrotubuleWidget analyse the filed images. |
+| Analysis workstation | PSFWidget and MicrotubuleWidget analyse the filed images; PowerWidget reads the power files. |
 | Any staff computer | The hub: file images, confirm results, review, sign. |
 
 ## Trying the hub
