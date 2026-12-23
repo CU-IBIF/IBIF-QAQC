@@ -9,10 +9,12 @@ import pandas as pd
 import streamlit as st
 
 from ibifqa.adapters.layout import BY_KIND
+from ibifqa.app import decisions
 from ibifqa.app.context import PROBLEMS, Context
+from ibifqa.app.decisions import sign_box
 from ibifqa.services import problems as problem_list
-from ibifqa.services import registers, schedule
-from ibifqa.store.records import Record
+from ibifqa.services import registers, schedule, signing, visits
+from ibifqa.store.records import Record, Writer
 
 # --------------------------------------------------------------------- problems
 
@@ -52,15 +54,26 @@ def _problem(ctx: Context, record: Record) -> None:
                 "What was done", data.get("corrective") or "", key=f"corrective.{key}"
             ),
         }
-        states = list(dict.fromkeys([str(data.get("disposition")), *problem_list.STATES]))
+        state = str(data.get("disposition") or "Open")
+        states = list(problem_list.NEXT[state])
         state = right.selectbox(
             "State",
             states,
             key=f"state.{key}",
-            help="Hold and Restricted end only with an approver's release.",
+            help="Hold and Restricted show on the Status page. Only an approver can end them.",
         )
+        held = {state, str(data.get("disposition"))} & problem_list.HELD
+        if held:
+            texts["mode"] = right.text_input(
+                "Only this mode (empty: all of it)", data.get("mode") or "", key=f"mode.{key}"
+            )
+            texts["criterion"] = left.text_input(
+                "What has to be shown before release",
+                data.get("criterion") or "",
+                key=f"criterion.{key}",
+            )
         with left.expander("More, if needed"):
-            for name in problem_list.FIELDS[2:]:
+            for name in ("impact", "action", "cause"):
                 title = columns.column(name).header
                 texts[name] = st.text_input(title, data.get(name) or "", key=f"{name}.{key}")
         if data.get("repeat"):
@@ -82,6 +95,37 @@ def _problem(ctx: Context, record: Record) -> None:
             f"The repeat was added to the schedule for {due:%d %b}.",
         ):
             st.rerun()
+        if data.get("disposition") in problem_list.HELD:
+            _release(ctx, record)
+
+
+def _release(ctx: Context, record: Record) -> None:
+    """End a hold or make it smaller, both by signature (DEV-04)."""
+    failed = {a.task for a in ctx.overview().alerts if a.failed}
+    lacking = problem_list.not_ready(ctx.reader, record, failed)
+    own = signing.made_by_me(ctx.reader, record, ctx.actor.account)
+    if lacking:
+        st.caption(f"Before release: {', '.join(lacking)}.")
+    else:
+        sign_box(
+            ctx,
+            f"Release {record.id}",
+            f"release.{record.id}",
+            lambda w, p, own: problem_list.release(
+                w, record, p, date.today(), failed=failed, own=own
+            ),
+            own=own,
+        )
+    with st.expander("Hold less than now"):
+        mode = st.text_input("Restrict only this mode (empty: all)", key=f"ease.{record.id}")
+        why = st.text_input("Why", key=f"easewhy.{record.id}")
+        sign_box(
+            ctx,
+            f"Ease {record.id}",
+            f"ease.{record.id}",
+            lambda w, p, own: problem_list.ease(w, record, mode, why, p, own=own),
+            own=own,
+        )
 
 
 def _repeat(ctx: Context) -> None:
@@ -138,6 +182,7 @@ def service(ctx: Context) -> None:
         ),
         hide_index=True,
     )
+    _visits(ctx)
     st.caption("≈ is worked out from the month reported in the workbook, not from a visit.")
     names = {s.record.id: f"{s.record.id} · {s.record.data.get('equipment')}" for s in entries}
     chosen = st.selectbox("Asset", list(names), format_func=names.__getitem__)
@@ -145,7 +190,22 @@ def service(ctx: Context) -> None:
     planned, happened, how_often = st.columns(3, border=True)
     with planned:
         day = st.date_input("Agreed date", entry.booked or today, key=f"book.{chosen}")
-        _button(ctx, "Book", chosen, lambda w: registers.book(w, entry.record, day))
+        moves = visits.linked(ctx.reader, chosen, entry.booked, day)
+        together = bool(moves) and st.checkbox(
+            f"Move its {len(moves)} check(s) too",
+            value=True,
+            key=f"move.{chosen}.{day}",
+        )
+
+        if moves:
+            st.caption(", ".join(f"{t.id} to {d:%d %b}" for t, d in moves))
+
+        def book(writer: Writer) -> None:
+            registers.book(writer, entry.record, day)
+            if together:
+                visits.move(writer, moves, day)
+
+        _button(ctx, "Book", chosen, book)
     with happened:
         visit = st.date_input("Visit took place on", today, max_value=today, key=f"visit.{chosen}")
         report = st.text_input("Link to the report (optional)", key=f"report.{chosen}")
@@ -153,7 +213,7 @@ def service(ctx: Context) -> None:
             ctx,
             "Record visit",
             chosen,
-            lambda w: registers.visited(w, entry.record, visit, report, today),
+            lambda w: visits.record_visit(w, entry.record, visit, report, today),
         )
     with how_often:
         months = st.number_input(
@@ -164,6 +224,68 @@ def service(ctx: Context) -> None:
             "Set interval",
             chosen,
             lambda w: registers.set_interval(w, entry.record, int(months)),
+        )
+
+
+def _visits(ctx: Context) -> None:
+    """Show visits that are not finished, with what each still lacks."""
+    waiting = visits.open_visits(ctx.reader)
+    if not waiting:
+        return
+    st.subheader("Not released after service")
+    for record in waiting:
+        _visit(ctx, record)
+
+
+def _visit(ctx: Context, record: Record) -> None:
+    data, key = record.data, f"{record.id}.{record.revision}"
+    day = date.fromisoformat(data["day"])
+    before, after = visits.evidence(ctx.reader, record)
+    with st.container(border=True):
+        st.write(f"**{data['asset']}**, visit of {day}")
+        st.caption(
+            f"Checks before: {', '.join(before) or 'none'} · after: {', '.join(after) or 'none'}"
+        )
+        left, right = st.columns(2)
+        texts: dict[str, str | None] = {
+            "changes": left.text_input(
+                "What was changed", data["changes"] or "", key=f"changes.{key}"
+            ),
+            "report": left.text_input("Report", data["report"] or "", key=f"rep.{key}"),
+            "criterion": right.text_input(
+                "What has to be shown before release", data["criterion"] or "", key=f"crit.{key}"
+            ),
+        }
+        options = [None, *visits.EFFECTS]
+        texts["effect"] = right.selectbox(
+            "For the baselines",
+            options,
+            index=options.index(data["effect"]),
+            format_func=lambda o: o or "Not decided",
+            key=f"effect.{key}",
+        )
+        if st.button(
+            "Save visit", key=f"savevisit.{key}", disabled=ctx.blocked, help=ctx.why
+        ) and ctx.save(
+            f"visit {record.id}",
+            lambda w: visits.update(w, record, texts),
+            "The visit was saved.",
+        ):
+            st.rerun()
+        same = registers.same_instrument(ctx.reader, data["asset"])
+        rows = visits.compare(ctx.overview(), same, day)
+        if rows:
+            with st.expander("Results before and after"):
+                st.dataframe(pd.DataFrame(rows), hide_index=True)
+        if lacking := visits.missing(ctx.reader, record):
+            st.caption(f"Before release: {', '.join(lacking)}.")
+            return
+        sign_box(
+            ctx,
+            f"Release {data['asset']}",
+            f"visit.{record.id}",
+            lambda w, p, own: visits.release(w, record, p, own=own),
+            own=signing.made_by_me(ctx.reader, record, ctx.actor.account),
         )
 
 
@@ -185,7 +307,23 @@ def _button(ctx: Context, label: str, asset: str, apply: Any) -> None:
 def show(ctx: Context) -> None:
     """Show and change the registers of instruments and of references and meters."""
     st.title("Registers")
-    assets, materials = st.tabs(["Instruments", "References and meters"])
+    assets, materials, limits, methods, studies = st.tabs(
+        ["Instruments", "References and meters", "Limits", "Methods", "Studies"]
+    )
+    with limits:
+        decisions.limits(ctx)
+    with methods:
+        decisions.methods(ctx)
+    with studies:
+        keys = ["id", "study", "status", "owner", "window", "gate", "evidence"]
+        tools = ["PSFWidget", "MicrotubuleWidget", "PowerWidget", "Hub", "Facility"]
+        extra = {
+            "tool": st.column_config.SelectboxColumn(
+                "Of", options=tools, help="Every tool counts its studies from VAL-01."
+            ),
+            "protocol": st.column_config.TextColumn("Protocol version"),
+        }
+        _table(ctx, "study", ctx.reader.all("study"), keys, extra)
     with assets:
         _assets(ctx)
     with materials:

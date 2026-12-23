@@ -350,7 +350,7 @@ def _files_of(path: Path, prints: Mapping[Path, tuple[int, str]]) -> list[Path]:
 
 def of_task(reader: Reader, task_id: str) -> list[Record]:
     """Return the filed image files of a task."""
-    return [r for r in reader.all(KIND) if r.data["task"] == task_id]
+    return reader.of(KIND, "task", task_id)
 
 
 def with_choice(found: Found, task: str | None, note: str) -> Found:

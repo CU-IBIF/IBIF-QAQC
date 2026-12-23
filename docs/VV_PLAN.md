@@ -63,7 +63,7 @@ widgets, so a coverage-by-requirement report comes from the test run.
 | **SYN-5Y** | Five years of tasks, results, and evidence records for load tests | Generated |
 | **SYN-FAULT** | Result series with injected shift, drift, missing data, expired meter, and changed lot | Generated |
 | **REF-WB** | The facility's live workbook | Shared storage, SHA-256 in the test record |
-| **REF-DB** | Real backups from acquisition PCs, at least 30 sessions | Shared storage, SHA-256 in the test record |
+| **REF-DB** | Real backups from the analysis workstation, at least 30 sessions | Shared storage, SHA-256 in the test record |
 | **REF-PH** | Real inspection photos as received by e-mail, with the correct asset and item listed by staff; at least 100 for HV-12, not used for tuning. They stay at the facility: only counts are reported to development | Shared storage, SHA-256 in the test record |
 
 ---
@@ -87,8 +87,9 @@ later than the requirement's own.
 | SCH-03, SCH-04 | U, I | Done refused without evidence or note where evidence is asked for; Problem and Not applicable refused without a note; several tasks saved together or not at all |
 | SCH-05 | U, I | Reschedule keeps ID and original date; reason required to move or cancel |
 | SCH-06 | U | Weekly sums equal the workbook's for all 26 weeks (total 5,902 minutes); warning at 241 |
-| SCH-07 | U, V | Generated 26 weeks satisfy every cadence rule and the cap; HV-10 |
+| SCH-07 | U, V | Generated 26 weeks satisfy every cadence rule and the cap; a rebuild replaces only open generated tasks; HV-10 |
 | SCH-08 | U | Coverage on series with known gaps |
+| SCH-10 | U, I | Added task gets a free ID and its week; reminder asked once and ended by the visit |
 | SCH-09 | U | Moving a visit proposes the linked checks; nothing moves without confirmation |
 | COL-01, COL-02, COL-08 | I, S, V | Each form submits its readings and finishes the task; laser lines of last time; CO₂ error against hand calculation; HV-06 |
 | COL-03 | U, I | Wrong unit, out of range, and empty fields |
@@ -106,11 +107,12 @@ later than the requirement's own.
 | ANA-01, ANA-02 | I, V | SYN-DB import, repeat import, wrong checksum, source file unchanged after reading; HV-02 |
 | ANA-03 | I, V | Every imported value equals the database value exactly; HV-02 |
 | ANA-04 | U, I | Match proposals for clear, ambiguous, and unmatched sessions |
-| ANA-05 | I, S | Job runs the pinned command line; success, not ready, specification failure, and crash exit codes shown |
+| ANA-05 | I, S | Job runs the widget's command line without holding up the page; success, alert, already running, failure, and a run that vanished are told apart; real widgets on simulated images |
 | ANA-06 | U, I, V | Each differing setting starts a separate series; HV-04 |
 | ANA-07, ANA-08 | U, I, R | Ratio direction against hand calculation; labels on page and export; definition review by the facility |
 | ANA-09 | U | Formula tables against hand calculation |
 | ANA-10, ANA-11 | I | Late PC, missing STATUS file; signed, changed, and unsigned report |
+| ANA-13 | U, I, V | Filed image waits; it leaves the list with a result of the same hash or task; other files and tests are not listed; HV-02 |
 | ANA-12 | I | PowerWidget backup from its synthetic data, when available; manual and imported values distinguishable |
 | CTL-01 | I, R | Chart data against the source series; visual review |
 | CTL-02 | U, I | Same series through PSFWidget and the hub gives the same mean, SD, and rule flags |
@@ -156,6 +158,7 @@ later than the requirement's own.
 | NFR-09 | I | Supported, older, and newer widget versions and schemas |
 | NFR-10 | S, R | Self-test on each computer and on the shared drive; IQ/OQ record reviewed |
 | NFR-11, NFR-12 | R | Coverage and import check in CI; licence audit |
+| NFR-14 | I, S, V | No start offered on a computer that is not set up; a microscope's computer needs only the network folder; HV-02 |
 | NFR-13 | R, S | Page review in greyscale; text label beside every status colour |
 
 ---
@@ -168,7 +171,7 @@ Done by facility staff on the packaged hub. Each needs a protocol approved
 | ID | Study | Method | Acceptance | Needs | Milestone |
 |---|---|---|---|---|---|
 | HV-01 | Workbook migration | Import the live workbook; reconcile counts per sheet; a second person checks 30 random rows against the source; export and compare | 100% of rows accounted for (accepted, or refused with a reason); no wrong value in the sample; no difference after the round trip | UN-01, UN-12 | M1, repeated at M6 |
-| HV-02 | Analysis fidelity | Import at least 30 real widget sessions from at least 2 instruments and both widgets; compare every stored metric with the widget's own CSV export | All values equal; every session on the right asset, objective, and task | UN-03, UN-09 | M4 |
+| HV-02 | Analysis fidelity | Import at least 30 real widget sessions from at least 2 instruments and both widgets; compare every stored metric with the widget's own CSV export. Images are taken at the microscopes and analysed only on the workstation; note when each was taken, filed, and analysed | All values equal; every session on the right asset, objective, and task; no analysis on a microscope's computer; no image left out unnoticed | UN-03, UN-09, UN-18 | M4 |
 | HV-03 | Parallel run | Four weeks (17–20) next to the workbook. Weeks 17–18: entry in the workbook, imported weekly. Weeks 19–20: entry in the hub, workbook exported. A reviewer checks 30 random records against their photo, meter reading, or widget report | No lost record; every difference explained; every event found by the existing QC is also in the hub; no missed job without an alert | UN-01, UN-04, UN-12, UN-14 | M5 |
 | HV-04 | Fault scenarios | At least 10 scripted cases on a test copy: drift, single outlier, saturated or insufficient data, expired meter, changed bead lot, unapproved limit, wrong instrument, attempted release without evidence | Each case ends in the predefined assessment and state; no faulty case shown as Pass; no unauthorised release | UN-04, UN-05, UN-06, UN-08 | M6 |
 | HV-05 | Service visit | One real visit from planning to release, or a past visit re-entered if none takes place | All evidence linked; missing items listed; baseline and status unchanged until a person decides | UN-06, UN-07 | M6 |
@@ -232,7 +235,7 @@ acceptance signed by the facility manager. Each fix brings a regression test.
 |---|---|---|
 | Plan, V&V plan, trace matrices | This repository, per release | Facility manager |
 | Automated test and requirement coverage reports | CI, attached to each release | – |
-| HV protocols and reports | `docs/validation/` (raw evidence on shared storage, with hashes) | Facility manager |
+| HV protocols and reports | [`docs/validation/`](validation/PROTOCOLS.md) (raw evidence on shared storage, with hashes) | Facility manager |
 | IQ/OQ record | From `selftest`, per computer and shared drive | Facility manager |
 | V&V summary and release decision | `docs/validation/`, per release | Facility manager |
 

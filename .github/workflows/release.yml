@@ -1,0 +1,26 @@
+name: Release
+
+# A version tag builds the Windows download and puts it in a draft release.
+# A person checks the draft and publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ".[package]"
+      - run: pyinstaller --noconfirm --log-level WARN packaging/ibifqa.spec
+      - run: python packaging/smoke.py dist/ibifqa
+      - run: python -c "import shutil; shutil.make_archive('ibifqa-Windows', 'zip', 'dist', 'ibifqa')"
+      - run: gh release create $env:GITHUB_REF_NAME ibifqa-Windows.zip --draft --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

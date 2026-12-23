@@ -1,9 +1,9 @@
-"""Write the widget backups that the tests read (``tests/data/widgets``).
+"""Write the widget backups that the tests read (``src/ibifqa/samples``).
 
 Needs PSFWidget and MicrotubuleWidget; the hub itself does not. All images are
 simulated. Run it again when the hub is to support a new widget version::
 
-    python tools/widget_samples.py tests/data/widgets
+    python tools/widget_samples.py src/ibifqa/samples
 """
 
 from __future__ import annotations
@@ -107,7 +107,9 @@ def pair_backup(out: Path, work: Path) -> None:
                 "signal_level": MetricValue(1000.0),
                 "axial_width_mean": MetricValue(None),
             },
-            segments=(SegmentRow(0, "accepted", 4.0, width, 3 * width, {"snr": snr}),),
+            segments=(
+                SegmentRow(0, "accepted", 4.0, width, 3 * width, {"snr": snr, "sbr": snr / 10}),
+            ),
             slide_id="BPAE-01",
             slide_lot="F36924-7",
             software={"microtubulewidget": "sample"},

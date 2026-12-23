@@ -1,9 +1,14 @@
 name: CI
 
+# To save Actions minutes, tests run by themselves only on Windows with Python
+# 3.13, the version of the packaged program. Started by hand (Actions > CI > Run
+# workflow), they also run on Linux and with Python 3.12.
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,8 +36,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.12", "3.13"]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["windows-latest"]') }}
+        python: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["3.12", "3.13"]') || fromJSON('["3.13"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -1,4 +1,4 @@
-# Status of milestones M1 and M2
+# Status of milestones M1 to M5
 
 As of 2026-12-22. "Works" means built and covered by automated tests on
 made-up data, not validated.
@@ -29,17 +29,51 @@ made-up data, not validated.
 | History only of comparable results; both SR ratios with their direction | ANA-06 to ANA-08 |
 | Computers that stopped delivering; widget reports and their signatures | ANA-10, ANA-11 |
 | Search by any words | REC-06 |
+| Workflow with a separate analysis workstation: images waiting for analysis, start of the widgets there only, in a process of their own | ANA-05, ANA-13, NFR-14 |
+| Roles, signing passphrases, and signatures that a later change makes invalid | REC-03, REC-11, REC-12 |
+| Levey-Jennings charts with baselines, limits, and service visits | CTL-01 |
+| Baselines from 20 results, provisional until signed; a new one never changes the old one; limits only with a source and a signature | CTL-03 to CTL-05 |
+| One assessment for each result, by PSFWidget's rules; values relative to the baseline | CTL-02, CTL-06, ANA-09 |
+| Methods qualified by signature until version, profile, or lot changes; otherwise "Not for release decisions" | CTL-07, STU-02, STU-03 |
+| Weekly review on one page; failures shown on the status board until someone decides | DEV-02, DEV-06 |
+| Problems: allowed changes of state only; release and easing by signature, with a repeat and a criterion; hold on one mode | DEV-03 to DEV-05 |
+| Status board, and a dated page for microscope users | DEV-07, AST-07, NFR-13 |
+| From a task to its files, results, decisions, problems, and release, with the gaps | REC-05 |
+| Service visits: checks before and after found by themselves, results side by side, signed release; the checks move with a new date | SVC-03 to SVC-05, SCH-09 |
+| Cadence coverage and changes; the schedule continued, or rebuilt around what is done | SCH-07, SCH-08 |
+| Tasks added by hand; a done service without a recorded visit is pointed out and can become a task | SCH-10 |
+| Limits entered and changed by users, in force once signed, with every change listed | CTL-04 |
+| Register of studies | STU-01 |
+| Weekly, monthly, instrument, and service visit reports as HTML and PDF; issued ones never change | REP-04, REP-06, REP-07, REC-12 |
+| Tables as CSV; charts as PNG that say what they show | REP-05 |
+| Comparison of two workbooks, or of one with the hub; a random sample for a reviewer | REP-03 |
+| Photos, reports, and images read again and compared with their hash; reminder after 30 days | REC-09 |
+| Installation check on a page or from the command line, accepted by signature; a race between computers | NFR-10 |
+| Package without Python, built and tried on Windows after every merge, on Linux when started by hand | SHR-09 |
+| Response with five years of data and five sessions (below) | NFR-03 |
 
 Supported widget databases: PSFWidget version 2 and MicrotubuleWidget
 version 1. The tests read backups that both widgets wrote themselves, from
 simulated images or made-up values (`tools/widget_samples.py`).
 
-**M2** is built except for starting an analysis from the hub (ANA-05), which
-waits for plan question 6. Its exit evidence is open: a real backup from an
-acquisition PC, checked against the widget.
+Everything planned for M1 to M4 is built, except reading PowerWidget (ANA-12):
+it has no database yet, and plans one for its milestone M1 on 2027-01-22. Until
+then power is entered by hand; such values are kept apart as "Readings".
 
-Everything planned for M1 is built. Its exit evidence is still open: a
-reconciliation of the live workbook, a restore, and one real week as a trial.
+**Response**, measured on one computer with four cores and a local disk: 15,483
+entries (260 weeks), five sessions at once, 166 pages and 30 saves. 95% of pages
+were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
+5 s). The network drive has not been measured; `tools/load_test.py` does it.
+
+### What ends each milestone
+
+| Milestone | Open evidence |
+|---|---|
+| M1 | Reconciliation of the live workbook, a restore, one real week as a trial |
+| M2 | A real backup from the analysis workstation, checked against the widget |
+| M3 | Fault scenarios with facility staff, from warning to signed release |
+| M4 | Signed installation check on each computer; HV-02, HV-07, HV-11, HV-12; [protocols](validation/PROTOCOLS.md) approved |
+| M5 | The [parallel run](validation/PARALLEL_RUN.md) itself, 29 March to 23 April 2027. Protocol, comparison, sample, and report template are ready |
 
 ## Needs the facility
 
@@ -47,8 +81,13 @@ reconciliation of the live workbook, a restore, and one real week as a trial.
   Objectives page. This also shows how well real engravings are read: so far
   only drawn ones were tested.
 - A look at `src/ibifqa/config/forms.yaml`: which tasks need readings, and which.
-- The folders where PSFWidget and MicrotubuleWidget put their backups and
-  reports, entered on the Settings page (plan question 6).
+- The analysis workstation set up as in [WORKSTATION.md](WORKSTATION.md), and how
+  images get from each microscope to the network drive (plan question 6).
+- The names of the approvers, on the Settings page.
+- The limits that exist today, entered on **Registers** > **Limits** with their
+  source. Until one is signed, no result fails.
+- A decision whether to rebuild the schedule, and from which Monday.
+- Approval of the [validation protocols](validation/PROTOCOLS.md).
 - Later, before the parallel run: a test from two computers on the real network
   drive. Tests here use several processes on one computer, which does not show
   how that drive behaves.
@@ -70,10 +109,21 @@ reconciliation of the live workbook, a restore, and one real week as a trial.
   have to be ticked by hand.
 - MicrotubuleWidget does not record exposure or laser power, so its signal level
   is kept but not shown over time.
-- The hub shows no limits or trends yet (M3). What a widget found outside its
-  own limits is marked, but the hub's assessment stays Pending.
-- A problem on Hold or Restricted cannot be ended yet: that needs an approver's
-  signature, which comes with M3.
+- Without a baseline and a limit every result stays Baseline or Pending. A
+  baseline takes at least 5 comparable results; 20 are wanted.
+- The hub cannot tell a microscope's computer from another one. It starts an
+  analysis only where someone entered a widget under Settings, so leave that
+  empty at the microscopes.
+- The widgets analyse every image in the folders they watch. An image that is
+  filed under a wrong task is analysed with the wrong profile at worst; the
+  result still shows the image's name for checking.
+- A new schedule has no service visits and no validation work; their dates are
+  added by hand.
+- No release has been made yet, so there is no download. The workflow that makes
+  one runs only on a version tag and has not run.
+- The Windows package is not signed, so Windows may warn about it.
+- The self-test cannot show how two computers share a drive; `ibifqa race` does.
+- Microscope images are checked but not copied into snapshots.
 - What only the hub knows (primary objective, merged entries, service interval,
   agreed date) is not in the exported workbook.
 - The Settings password prevents mistakes, not intent: whoever can write to the

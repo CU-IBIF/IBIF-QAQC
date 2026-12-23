@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -218,13 +219,15 @@ def finish(
         "problem": problem,
     }
     if problem:
-        note = f"{_report(writer, task, completed, note).id}: {note}"
+        deviation = report(writer, task.id, str(task.data["asset"]), completed, note)
+        note = f"{deviation.id}: {note}"
     if note:
         data["evidence"] = note
     return writer.put("task", task.id, data, base=task.revision, reason="done")
 
 
-def _report(writer: Writer, task: Record, day: date, text: str) -> Record:
+def report(writer: Writer, task_id: str, asset: str, day: date, text: str) -> Record:
+    """Open a deviation (DEV-01)."""
     start = f"DEV-{day.year}-"
     numbers = [
         int(r.id.removeprefix(start))
@@ -236,12 +239,54 @@ def _report(writer: Writer, task: Record, day: date, text: str) -> Record:
     data |= {
         "id": key,
         "detected": day.isoformat(),
-        "task": task.id,
-        "asset": task.data["asset"],
+        "task": task_id,
+        "asset": asset,
         "trigger": text,
         "disposition": "Open",
     }
     return writer.put("deviation", key, data, base=0)
+
+
+def next_id(reader: Reader, week: Any, taken: Collection[str] = ()) -> str:
+    """Return the next free task ID of a week, e.g. ``Q05-15``."""
+    known = {t.id for t in reader.all("task")} | set(taken)
+    start = f"Q{int(week or 0):02d}-"
+    used = [
+        int(i[len(start) :]) for i in known if i.startswith(start) and i[len(start) :].isdigit()
+    ]
+    return f"{start}{max(used, default=0) + 1:02d}"
+
+
+def add(
+    writer: Writer,
+    asset: str,
+    code: str,
+    day: date,
+    activity: str,
+    minutes: float,
+    **more: Any,
+) -> Record:
+    """Add a task that the schedule does not have (SCH-10)."""
+    if not asset or not code or not activity.strip():
+        raise RuleError("Give the instrument, the test, and what is to be done.")
+    if minutes < 0:
+        raise RuleError("Minutes cannot be negative.")
+    week = _week_number(writer, day)
+    key = next_id(writer, week)
+    data: dict[str, Any] = {c.key: None for c in BY_KIND["task"].columns if not c.formula}
+    data |= {
+        "id": key,
+        "week": week,
+        "due": day.isoformat(),
+        "original_due": day.isoformat(),
+        "asset": asset,
+        "code": code,
+        "activity": activity.strip(),
+        "plan_min": minutes,
+        "status": "Planned",
+        **more,
+    }
+    return writer.put("task", key, data, base=0, reason="added by hand")
 
 
 def repeat(writer: Writer, task: Record, new_due: date, reason: str) -> Record:

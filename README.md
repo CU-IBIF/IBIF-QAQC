@@ -12,17 +12,29 @@ together the operating protocol, the six-month workbook,
 each person's computer and shares one data folder on the network drive, with one
 person editing at a time.
 
-> **Status:** milestones M1 and M2 are built, for trying out only. Nothing is
+> **Status:** milestones M1 to M4 are built, for trying out only. Nothing is
 > validated. The workbook and the existing QC remain the official record until
 > the hub is validated (M6). See [what is still needed](docs/STATUS.md).
 
 | Document | Content |
 |---|---|
 | [Project plan](docs/PLAN.md) | Scope, user needs, requirements, architecture, milestones, risks, open questions |
+| [User manual](docs/USER_MANUAL.md) | Daily, weekly, and occasional work |
+| [Installing and looking after the hub](docs/INSTALL.md) | Installation check, updates, snapshots, recovery |
 | [Status](docs/STATUS.md) | What works, what is missing, and what was tested |
+| [Analysis workstation](docs/WORKSTATION.md) | Setting up the widgets away from the microscopes |
 | [V&V plan](docs/VV_PLAN.md) | Verification matrix, validation studies, acceptance criteria |
+| [Validation protocols](docs/validation/PROTOCOLS.md), [parallel run](docs/validation/PARALLEL_RUN.md) | How each study is done; drafts for approval |
 | [Source review](docs/SOURCE_REVIEW.md) | Inputs, their coverage, and findings |
 | [Trace matrices](docs/TRACE_MATRICES.md), [CSV](docs/traceability.csv) | Generated |
+
+## How the work flows
+
+| Where | What |
+|---|---|
+| Microscope | Take the image and save it in the image folder, with a name that starts with the task ID. Nothing else runs there. |
+| Analysis workstation | PSFWidget and MicrotubuleWidget analyse the filed images. |
+| Any staff computer | The hub: file images, confirm results, review, sign. |
 
 ## Trying the hub
 
@@ -39,6 +51,9 @@ Use an empty test folder at first:
    before anything is saved.
 3. On **Settings**, choose the image folder and a snapshot folder on a
    different drive.
+4. Also there, name the approvers. Each sets a signing passphrase from their own
+   Windows account. Baselines, limits, and releases need their signature.
+5. Press **Check this computer**, also on **Settings**.
 
 Day to day:
 
@@ -48,15 +63,27 @@ Day to day:
 - **Tasks without images.** On **Today**, choose an outcome: Done, Problem,
   Deferred, or Not applicable. A note is needed only for a problem, for
   Not applicable, or if a check has nothing else to show.
-- **Widget results.** **Results** lists what PSFWidget and MicrotubuleWidget
-  measured, each with its task. Press **File**; the values go into the workbook's
-  sheets by themselves. Set the folder with their backups on **Settings** once.
+- **Widget results.** The widgets run on the analysis workstation, never at a
+  microscope. **Results** shows which images still wait for analysis and, on the
+  workstation, a button to start it. New values appear there from any computer,
+  each with its task. Press **File**; they go into the workbook's sheets by
+  themselves. [Setting up the workstation](docs/WORKSTATION.md).
 - **Readings** (power, grid, CO₂, laser). Fill in the task on **Forms**.
 - **Problems.** The outcome Problem opens an entry on **Problems**. Say there what
   was done, plan a repeat if needed, and close it.
+- **Once a week.** **Review** lists warnings, problems, overdue tasks, and
+  missing links on one page. Only warnings and failures ask for a decision.
+  **Review done** also finishes the week's review task.
+- **Status** shows which microscopes can be used, and saves a page for users.
+- **Service.** Record a visit on **Service**. The checks around it are found by
+  themselves; the page says what is missing before release.
 - **Photos of objectives.** Photograph the top face first, then the barrel with
   its writing. The first pair goes on **Objectives** and lists the objective;
   later ones go through the **Photo inbox**.
+- **Limits.** Enter or change them on **Registers**; every change stays on record.
+- **Reports.** Weekly, monthly, instrument, and service reports as HTML and PDF.
+
+The [user manual](docs/USER_MANUAL.md) says more.
 
 ```
 image folder/
@@ -66,12 +93,12 @@ image folder/
 ```
 
 Others use the same folder with **Use this data folder**. One person can change
-things at a time; everyone can look. To rebuild a lost data folder:
-`ibifqa restore SNAPSHOT NEW_EMPTY_FOLDER`. If the Settings password is
-forgotten: `ibifqa reset-password DATA_FOLDER`.
+things at a time; everyone can look.
 
 What each kind of task asks for is in
-[forms.yaml](src/ibifqa/config/forms.yaml). To change it or the inspection
+[forms.yaml](src/ibifqa/config/forms.yaml). How often each test is
+done starts from [cadence.yaml](src/ibifqa/config/cadence.yaml) and is changed on the
+Schedule page. To change these or the inspection
 points without changing the program, put a copy in the data folder's `config`
 folder.
 
@@ -98,10 +125,28 @@ the Photo inbox page.
 The list of inspection points is a draft. Only drawn barrels
 have been read so far, so real engravings need this check.
 
+## Other commands
+
+| Command | Does |
+|---|---|
+| `ibifqa selftest DRIVE_FOLDER --snapshots FOLDER --out FOLDER` | Checks the installation and writes a record |
+| `ibifqa race NEW_FOLDER --computers 2` | Saves from several computers at once, as a test |
+| `ibifqa compare WORKBOOK OTHER_OR_DATA_FOLDER --csv FILE` | Lists differences |
+| `ibifqa restore SNAPSHOT NEW_EMPTY_FOLDER` | Rebuilds a lost data folder |
+| `ibifqa reset-password DATA_FOLDER` | Removes a forgotten Settings password |
+
 ## Development
 
 `python -m pip install -e ".[dev]"`, then `pytest -n auto`, `mypy`, and
 `ruff check .`. After changing a need, requirement, risk, or study, run
 `python tools/traceability.py`; it reports gaps and regenerates the matrices.
+To save Actions minutes, pull requests are tested on Windows with Python 3.13
+only, and the Windows package is built and tried after a merge. Start the CI or
+Package workflow by hand to include Linux (and Python 3.12 in CI); do so before
+merging a change to the packaging or the dependencies. To
+build one yourself, `pip install ".[package]"`, then
+`pyinstaller packaging/ibifqa.spec`. `tools/load_test.py` measures a drive with
+five years of made-up data. Fonts in reports: DejaVu
+([licence](src/ibifqa/fonts/LICENSE_DEJAVU.txt)).
 
 Licensed under the [MIT License](LICENSE).

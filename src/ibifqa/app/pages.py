@@ -7,18 +7,20 @@ import csv
 import io
 import tempfile
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
+from ibifqa import __version__
 from ibifqa.adapters import workbook
 from ibifqa.adapters.layout import BY_KIND, SHEETS, Type
 from ibifqa.app import filing
 from ibifqa.app import results as result_page
 from ibifqa.app.context import PROBLEMS, Context, flash, sessions
+from ibifqa.app.decisions import sign_box
 from ibifqa.photos.catalogue import FACILITY, Catalogue
 from ibifqa.photos.engraving import read_barrel
 from ibifqa.photos.identify import pair_tops, suggest
@@ -31,10 +33,26 @@ from ibifqa.photos.inbox import (
     read_photo,
     with_text,
 )
-from ibifqa.services import collect, people, problems, registers, results, schedule
+from ibifqa.reports import issue
+from ibifqa.services import (
+    collect,
+    compare,
+    control,
+    integrity,
+    people,
+    problems,
+    registers,
+    results,
+    schedule,
+    selftest,
+    signing,
+    status,
+    visits,
+)
 from ibifqa.shared import home as homes
 from ibifqa.shared import snapshots
 from ibifqa.shared.files import copy_to_temp, create_only
+from ibifqa.shared.identity import computer_name
 from ibifqa.shared.locks import SharedError, read_events
 from ibifqa.store.records import Record, StoreError
 
@@ -83,6 +101,7 @@ def today(ctx: Context) -> None:
         cells[2].metric("Planned this week", f"{week.planned:.0f} of {week.cap:.0f} min")
         cells[3].metric("Recorded this week", f"{week.actual:.0f} min")
     _loose_ends(ctx)
+    _visits_to_record(ctx, now)
     shown = wanted([*groups.overdue, *groups.today, *groups.this_week])
     more = st.toggle(f"Show later tasks too ({len(wanted(groups.later))})")
     if more:
@@ -100,6 +119,22 @@ def today(ctx: Context) -> None:
     tasks += put_off
     if tasks:
         _change_task(ctx, tasks)
+
+
+def _visits_to_record(ctx: Context, now: date) -> None:
+    """Point out services that were done but not recorded, and make them tasks."""
+    found = visits.unrecorded(ctx.reader)
+    if not found:
+        return
+    names = ", ".join(f"{t.data['asset']} ({t.id})" for t in found)
+    left, right = st.columns([4, 1], vertical_alignment="center")
+    left.info(f"Service done, but the visit is not recorded: {names}.")
+    if right.button("Add to tasks", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+        "reminders",
+        lambda w: visits.remind(w, found, now),
+        "Added to the tasks. Recording the visit on the Service page finishes them.",
+    ):
+        st.rerun()
 
 
 def _loose_ends(ctx: Context) -> None:
@@ -568,8 +603,8 @@ def _view(photo: Photo, catalogue: Catalogue, point: str) -> str:
 def data(ctx: Context) -> None:
     """Import and export the workbook, correct records, and show the history."""
     st.title("Data")
-    find, load, save, fix, past = st.tabs(
-        ["Search", "Import", "Export", "Correct a record", "History"]
+    find, load, save, both, files, fix, past = st.tabs(
+        ["Search", "Import", "Export", "Compare", "Check files", "Correct a record", "History"]
     )
     with find:
         _search(ctx)
@@ -580,15 +615,119 @@ def data(ctx: Context) -> None:
         if st.button("Make workbook"):
             with tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "export.xlsx"
-                counts = workbook.export(ctx.reader, path)
+                filled = control.for_export(ctx.reader, ctx.overview())
+                counts = workbook.export(ctx.reader, path, filled)
                 content = path.read_bytes()
             ctx.session.events.add("export", version=ctx.reader.version(), rows=counts)
             name = f"IBIF_QA_{date.today():%Y%m%d}_v{ctx.reader.version()}.xlsx"
             st.download_button(f"Save {name}", content, name)
+    with both:
+        _compare(ctx)
+        _sample(ctx)
+    with files:
+        _check_files(ctx)
     with fix:
         _correct(ctx)
     with past:
         _history(ctx)
+
+
+def _compare(ctx: Context) -> None:
+    """Compare a workbook with the hub, or with another workbook (REP-03)."""
+    st.write("What differs, by task ID. Nothing is changed.")
+    left, right = st.columns(2)
+    first = left.file_uploader("Workbook", type="xlsx", key="compare.first")
+    second = right.file_uploader(
+        "Other workbook (empty: compare with the hub)", type="xlsx", key="compare.second"
+    )
+    if first is None or not st.button("Compare"):
+        return
+    names = (first.name, second.name if second else "Hub")
+    if names[0] == names[1]:
+        names = (f"{names[0]} (left)", f"{names[1]} (right)")
+    with tempfile.TemporaryDirectory() as folder, st.spinner("Comparing…"):
+        one, two = Path(folder) / "first.xlsx", Path(folder) / "second.xlsx"
+        one.write_bytes(first.getvalue())
+        try:
+            if second:
+                two.write_bytes(second.getvalue())
+                found = compare.compare(one, two, names)
+            else:
+                filled = control.for_export(ctx.reader, ctx.overview())
+                found = compare.with_hub(one, ctx.reader, filled)
+        except workbook.WorkbookError as exc:
+            st.error(str(exc))
+            return
+    for text in found.unread:
+        st.warning(text)
+    if not found.differences:
+        st.success(f"No differences in {sum(a for a, _ in found.rows.values())} rows.")
+        return
+    st.write(f"**{len(found.differences)} differences**")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                (d.sheet, d.row, d.column or "whole row", d.first, d.second)
+                for d in found.differences
+            ],
+            columns=["Sheet", "Row", "Column", *names],
+        ),
+        hide_index=True,
+    )
+    st.download_button(
+        "Differences as CSV, with a column to explain each",
+        compare.differences_csv(found, names),
+        f"differences_{date.today():%Y%m%d}.csv",
+        on_click="ignore",
+    )
+
+
+def _sample(ctx: Context) -> None:
+    """Draw records for a second person to check against their source (HV-03)."""
+    with st.expander("Draw a sample to check against the sources"):
+        left, middle, right = st.columns(3)
+        start = left.date_input("First day", date.today() - timedelta(days=27))
+        end = middle.date_input("Last day", date.today())
+        wanted = int(right.number_input("Records", 1, 500, 30))
+        # Fixed by the records and dates, so that nobody can draw until it looks good.
+        seed = ctx.reader.last_seq()
+        rows = compare.sample(ctx.reader, start, end, wanted, seed)
+        st.write(f"{len(rows)} records, drawn with number {seed}.")
+        st.download_button(
+            "Sample as CSV",
+            compare.sample_csv(rows),
+            f"sample_{start}_{end}_{seed}.csv",
+            disabled=not rows,
+            on_click="ignore",
+        )
+
+
+def _check_files(ctx: Context) -> None:
+    """Read all stored files again and compare them with their hashes (REC-09)."""
+    last = integrity.last_check(ctx.reader)
+    if last is None:
+        st.write("The stored files were never checked.")
+    else:
+        found = last.data["problems"]
+        st.write(f"Last check on {last.data['day']}: {last.data['checked']} files.")
+        if found:
+            st.error(f"{len(found)} missing or changed:")
+            st.dataframe(pd.DataFrame({"File": found}), hide_index=True)
+        else:
+            st.success("All were there and unchanged.")
+    st.caption(
+        "Reads every photo, report, and filed image file completely. Large images on a "
+        "network drive can take a long time; leave the page open."
+    )
+    if st.button("Check all files now", disabled=ctx.blocked, help=ctx.why):
+        bar = st.progress(0.0)
+        checked, wrong = integrity.check(ctx.folder, ctx.reader, bar.progress)
+        if ctx.save(
+            "file check",
+            lambda w: integrity.save(w, checked, wrong, date.today()),
+            f"{checked} files were checked.",
+        ):
+            st.rerun()
 
 
 def _search(ctx: Context) -> None:
@@ -613,6 +752,20 @@ def _search(ctx: Context) -> None:
     st.caption(f"{len(rows)} found" + (" (the newest are shown)" if len(rows) == 200 else ""))
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True)
+    tasks = sorted({str(r.id if r.kind == "task" else r.data.get("task") or "") for r, _ in found})
+    chosen = st.selectbox(
+        "Everything that belongs to one task", [t for t in tasks if t], index=None
+    )
+    task = ctx.reader.get("task", chosen) if chosen else None
+    if task is not None:
+        try:
+            steps, gaps = status.chain(ctx.reader, ctx.forms(), task)
+        except PROBLEMS as exc:
+            st.error(str(exc))
+            return
+        st.markdown("\n".join(f"- {s}" for s in steps))
+        for gap in gaps:
+            st.warning(f"Missing: {gap}")
 
 
 def _import(ctx: Context) -> None:
@@ -786,6 +939,7 @@ def settings(ctx: Context) -> None:
 
     filing.setting(ctx)
     result_page.setting(ctx)
+    result_page.workstation()
 
     st.subheader("Snapshots")
     current = people.setting(ctx.reader, "snapshot_folder", "")
@@ -821,11 +975,18 @@ def settings(ctx: Context) -> None:
                 hide_index=True,
             )
 
+    _selftest(ctx, current)
+
     st.subheader("People")
     st.dataframe(
         pd.DataFrame(
             [
-                {"Name": p.data["name"], "Account": p.data["account"]}
+                {
+                    "Name": p.data["name"],
+                    "Account": p.data["account"],
+                    "Role": signing.role(p),
+                    "Can sign": "yes" if p.data.get("passphrase") else "",
+                }
                 for p in ctx.reader.all("person")
             ]
         ),
@@ -839,6 +1000,7 @@ def settings(ctx: Context) -> None:
         ):
             st.rerun()
 
+    _roles(ctx)
     _password(ctx)
 
     st.subheader("Open now")
@@ -846,6 +1008,103 @@ def settings(ctx: Context) -> None:
         st.write(person.describe())
     formats = ", ".join(sorted(FORMATS - {"MPO"}))
     st.caption(f"Records version {ctx.reader.version()}. Photo formats: {formats}.")
+
+
+def _selftest(ctx: Context, snapshot_folder: str) -> None:
+    """Check this computer and the drives; an approver accepts the result (NFR-10)."""
+    st.subheader("Installation check")
+    record = ctx.reader.get(selftest.KIND, computer_name())
+    if record is None:
+        st.write("This computer was not checked yet.")
+    else:
+        data = record.data
+        good = "all passed" if data["passed"] else "**some failed**"
+        st.write(
+            f"{data['day']}, hub {data['hub']}: {good}. {signing.describe(ctx.reader, record)}"
+        )
+        if data["hub"] != __version__:
+            st.warning(f"The hub is now {__version__}. Check it again.")
+        with st.expander("Checks", expanded=not data["passed"]):
+            columns = ["Part", "Check", "Passed", "Detail"]
+            st.dataframe(pd.DataFrame(data["checks"], columns=columns), hide_index=True)
+        if data["passed"] and not data["accepted"]:
+            sign_box(
+                ctx,
+                "Accept this installation",
+                f"selftest.{record.revision}",
+                lambda w, passphrase, own: selftest.accept(w, record, passphrase, own=own),
+                own=signing.made_by_me(ctx.reader, record, ctx.actor.account),
+            )
+    st.caption("Takes about a minute. It uses its own folders on both drives and removes them.")
+    if not st.button("Check this computer", disabled=ctx.blocked, help=ctx.why):
+        return
+    drive = ctx.folder.home / "state"
+    second = Path(snapshot_folder) if snapshot_folder else None
+    try:
+        with st.status("Checking…") as shown:
+            checks = selftest.run(drive, second, lambda name: shown.update(label=f"{name}…"))
+    except OSError as exc:
+        st.error(f"The check could not run: {exc}")
+        return
+    report = selftest.report(checks, ctx.folder.home, ctx.actor.person)
+    drawn = issue.draw(ctx.reader, report, "checked again")
+
+    def apply(writer: Any) -> None:
+        selftest.save(writer, checks, ctx.folder.home)
+        issue.issue(writer, ctx.folder, drawn, "checked again" if drawn.base else "")
+
+    if ctx.save("installation check", apply, "The check was recorded, also under **Reports**."):
+        st.rerun()
+
+
+def _roles(ctx: Context) -> None:
+    """Name approvers, and let each set the passphrase they sign with (REC-11)."""
+    listed = {str(p.data["name"]): p for p in ctx.reader.all("person")}
+    with st.expander("Change a role"):
+        st.caption(
+            "An **Approver** signs baselines, limits, qualifications, and releases: the manager, "
+            "and the director when the manager is away. Once there is one, only approvers can "
+            "change roles."
+        )
+        person = listed[str(st.selectbox("Person", list(listed)))]
+        now = signing.role(person)
+        options = list(signing.ROLES)
+        index = options.index(now) if now in options else 0
+        role = str(st.selectbox("Role", options, index=index, key=f"role.{person.id}"))
+        if st.button("Save role", disabled=ctx.blocked or role == now, help=ctx.why) and ctx.save(
+            "role", lambda w: signing.set_role(w, person, role), f"{role}: {person.data['name']}."
+        ):
+            st.rerun()
+        if (
+            person.data.get("passphrase")
+            and st.button("Reset their passphrase", disabled=ctx.blocked)
+            and ctx.save(
+                "passphrase reset",
+                lambda w: signing.reset_passphrase(w, person),
+                f"{person.data['name']} can set a new passphrase.",
+            )
+        ):
+            st.rerun()
+    me = ctx.reader.get("person", ctx.actor.account.lower())
+    if signing.role(me) != "Approver":
+        return
+    known = signing.has_passphrase(ctx.reader, ctx.actor.account)
+    with (
+        st.expander("Your signing passphrase", expanded=not known),
+        st.form("passphrase", clear_on_submit=True),
+    ):
+        old = st.text_input("Present one", type="password") if known else ""
+        new = st.text_input("New one, at least 8 characters", type="password")
+        again = st.text_input("Again", type="password")
+        if st.form_submit_button("Save passphrase", disabled=ctx.blocked):
+            if new != again:
+                st.error("The two are not the same.")
+            elif ctx.save(
+                "signing passphrase",
+                lambda w: signing.set_passphrase(w, new, old),
+                "Your signing passphrase was saved.",
+            ):
+                st.rerun()
 
 
 __all__ = ["StoreError", "data", "forms", "photos", "settings", "today"]

@@ -20,7 +20,7 @@
 # "PRE MAITAI" is used for PRE tasks of the MAITAI; "PRE" for all others.
 #
 # plausible: values outside these are typing or unit errors and need a comment.
-#   They are NOT acceptance limits; those need approval (plan question 11).
+#   They are NOT acceptance limits; those are set on the Registers page.
 
 forms:
   ENV: {photos: [FAC-N2, FAC-CO2, FAC-DESICCANT, FAC-SUPPLIES]}

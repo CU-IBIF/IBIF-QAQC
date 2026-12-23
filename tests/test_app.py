@@ -22,6 +22,7 @@ from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.photos.synthetic import render, save
 from ibifqa.services import collect, people, schedule
 from ibifqa.services.schedule import RuleError
+from ibifqa.services.selftest import SAMPLES
 from ibifqa.shared import home as homes
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
@@ -177,7 +178,8 @@ def test_server_answers_only_this_computer(tmp_path: Path) -> None:
 
 
 PAGE = """
-from ibifqa.app import context, filing, lenses, pages, registers, results
+from ibifqa.app import context, decisions, filing, lenses, pages
+from ibifqa.app import plan, registers, reporting, results
 from ibifqa.services import people
 from ibifqa.shared import home
 folder = home.open_home(home.local_root())
@@ -382,7 +384,7 @@ def test_service_and_registers(folder: DataFolder) -> None:
     assert "FAC, SP8" in app.info[0].value
     press(app, "Add them")
     app = show("registers.show")
-    assert not app.info
+    assert not any("FAC, SP8" in i.value for i in app.info)
     next(t for t in app.text_input if t.key == "merge.reason").input("test").run()
     press(app, "Merge")
     assert any("same instrument" in c.value for c in show("registers.show").caption)
@@ -418,7 +420,7 @@ def test_results_are_filed(folder: DataFolder, tmp_path: Path) -> None:
     add_task(folder, "Q05-06", "PSF")
     add_task(folder, "Q05-08", "PAIR")
     assert "Choose the folders" in show("results.show").info[0].value
-    source = Path(__file__).with_name("data") / "widgets"
+    source = SAMPLES
     shutil.copytree(source, tmp_path / "backups")
     (tmp_path / "backups" / "other_20270101T000000Z.sqlite").write_text("x")
     app = show("pages.settings")
@@ -439,3 +441,145 @@ def test_results_are_filed(folder: DataFolder, tmp_path: Path) -> None:
     app.text_input[0].input("Q05-08 airyscan").run()
     assert not app.exception
     assert "2 found" in " ".join(c.value for c in app.caption)
+
+
+# ------------------------------------------------------- control and decisions
+
+
+def use(app: AppTest, kind: str, label: str) -> Any:
+    """Return the first input whose label starts so."""
+    return next(e for e in getattr(app, kind) if e.label.startswith(label))
+
+
+@pytest.mark.req("REC-11", "REC-12", "CTL-04", "DEV-04", "DEV-05", "DEV-07")
+def test_an_approver_signs_on_the_pages(folder: DataFolder) -> None:
+    app = show("registers.show")
+    assert any("No limit is in force" in i.value for i in app.info)
+    use(app, "selectbox", "Value").select("Laser power").run()
+    use(app, "number_input", "At most").set_value(0.5).run()
+    use(app, "text_input", "Source").input("facility decision").run()
+    press(app, "Set limit")
+    assert any("needs an approver" in c.value for c in show("registers.show").caption)
+
+    app = show("pages.settings")
+    use(app, "selectbox", "Role").select("Approver").run()
+    press(app, "Save role")
+    app = show("pages.settings")
+    use(app, "text_input", "New one").input("correct horse")
+    use(app, "text_input", "Again").input("correct horse")
+    press(app, "Save passphrase")
+    app = show("registers.show")
+    use(app, "text_input", "Your signing passphrase").input("wrong")
+    press(app, "Approve LIM-001")
+    assert "made this yourself" in app.error[0].value or "not right" in app.error[0].value
+    use(app, "checkbox", "I made this myself").check()
+    use(app, "text_input", "Your signing passphrase").input("correct horse")
+    press(app, "Approve LIM-001")
+    app = show("registers.show")
+    assert not any(b.label.startswith("Approve LIM") for b in app.button)
+    # An approver who changes it signs in the same step; both values stay on record.
+    use(app, "selectbox", "Value").select("Laser power").run()
+    assert use(app, "number_input", "At most").value == 0.5
+    use(app, "number_input", "At most").set_value(0.8).run()
+    use(app, "text_input", "Why it changes").input("new laser").run()
+    use(app, "text_input", "Your signing passphrase; it").input("correct horse").run()
+    press(app, "Change limit")
+    app = show("registers.show")
+    tables = [d.value for d in app.dataframe if "Before" in d.value]
+    assert tables[0]["Before"].tolist() == ["at most 0.5 mW (LIM-001)", "none"]
+    assert tables[0]["Why"].tolist() == ["new laser", ""]
+
+    session = Session(folder.home)
+    data = {"id": "DEV-1", "asset": "FAC", "task": "Q05-01", "trigger": "leak"}
+    data |= {"disposition": "Hold", "detected": date.today().isoformat()}
+    folder.change(session, ANN, "x", lambda w: w.put("deviation", "DEV-1", data, base=0))
+    asset = {"id": "FAC", "name": "Facility", "tier": "A"}
+    folder.change(session, ANN, "x", lambda w: w.put("asset", "FAC", asset, base=0))
+    session.stop()
+    app = show("registers.problems")
+    assert any("Before release: what was done" in c.value for c in app.caption)
+    app = show("decisions.board")
+    assert app.dataframe[0].value["Status"].tolist() == ["✖ On hold"]
+
+
+@pytest.mark.req("DEV-06", "SCH-08", "CTL-07")
+def test_review_and_schedule_pages(folder: DataFolder) -> None:
+    app = show("decisions.review")
+    assert [m.value for m in app.metric][:2] == ["0", "0"]
+    press(app, "Review done")
+    with folder.read() as reader:
+        assert len(reader.all("review")) == 1
+    app = show("plan.show")
+    assert app.subheader[0].value == "Cadence"
+    assert any("tasks," in m.value for m in app.markdown)
+
+
+@pytest.mark.req("NFR-14", "ANA-05")
+def test_analysis_starts_only_on_the_workstation(folder: DataFolder, tmp_path: Path) -> None:
+    from ibifqa.shared import jobs
+
+    assert not any(b.label == "Analyse new images" for b in show("results.show").button)
+    for name in ("widget", "beads.toml"):
+        (tmp_path / name).write_text("")
+    job = jobs.Job(str(tmp_path / "widget"), str(tmp_path / "beads.toml"))
+    jobs.save(tmp_path / "local", [job])
+    app = show("results.show")
+    assert any("on this workstation: Not run" in m.value for m in app.markdown)
+    assert any(b.label == "Analyse new images" for b in app.button)
+
+
+@pytest.mark.req("CTL-01", "CTL-03", "CTL-07")
+def test_trends_and_baseline(folder: DataFolder) -> None:
+    session = Session(folder.home)
+
+    def fill(w: Any) -> None:
+        for n in range(8):
+            day = (date(2026, 1, 5) + timedelta(days=7 * n)).isoformat()
+            data = {
+                "id": f"M{n}",
+                "task": "Q05-01",
+                "asset": "FAC",
+                "metric": "CO2 as-found error",
+                "unit": "pp",
+                "value": 0.1 * (n % 3),
+                "date": day,
+                "valid": "Yes",
+            }
+            w.put("measurement", f"M{n}", data, base=0)
+
+    folder.change(session, ANN, "x", fill)
+    session.stop()
+    app = show("results.show")
+    press(app, "Propose baseline")
+    app = show("results.show")
+    assert any("BL-001, provisional" in m.value for m in app.markdown)
+    assert any("needs an approver" in c.value for c in app.caption)
+
+
+@pytest.mark.req("REP-04", "REP-06", "REP-03", "REC-09", "SCH-10")
+def test_reports_files_and_new_tasks_on_the_pages(folder: DataFolder) -> None:
+    app = show("reporting.show")
+    press(app, "Show")
+    press(app, "Issue")
+    app = show("reporting.show")
+    issued = [d.value for d in app.dataframe if "Revision" in d.value]
+    assert issued[0]["Revision"].tolist() == [1]
+    press(app, "Show")
+    assert any("Issued before as revision 1" in i.value for i in app.info)
+    press(app, "Issue")
+    assert "Say why" in app.error[0].value
+
+    app = show("pages.data")
+    press(app, "Check all files now")
+    app = show("pages.data")
+    assert any("All were there" in s.value for s in app.success)
+
+    session = Session(folder.home)
+    asset = {"id": "FAC", "name": "Facility", "tier": "A"}
+    folder.change(session, ANN, "x", lambda w: w.put("asset", "FAC", asset, base=0))
+    session.stop()
+    app = show("plan.show")
+    use(app, "text_input", "What is to be done").input("Look at the filter").run()
+    press(app, "Add task")
+    with folder.read() as reader:
+        assert "Look at the filter" in {t.data.get("activity") for t in reader.all("task")}

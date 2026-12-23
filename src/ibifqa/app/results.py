@@ -10,9 +10,13 @@ import pandas as pd
 import streamlit as st
 
 from ibifqa.adapters import widgets
-from ibifqa.app.context import PROBLEMS, Context
+from ibifqa.app import trends
+from ibifqa.app.context import PROBLEMS, Context, flash
 from ibifqa.services import people, results
+from ibifqa.shared import home as homes
+from ibifqa.shared import jobs
 from ibifqa.shared.files import sha256
+from ibifqa.shared.locks import SharedError
 from ibifqa.store.records import Writer
 
 NOT_QUALIFIED = "Not for release decisions: these methods are not validated yet."
@@ -36,16 +40,18 @@ def show(ctx: Context) -> None:
     """Show new results with the task each belongs to, and what was filed before."""
     st.title("Results")
     try:
-        metrics = _metrics(ctx)
+        metrics = results.load_metrics(ctx.config("metrics.yaml"))
+        view = ctx.overview()
     except PROBLEMS as exc:
         st.error(str(exc))
         return
     backups: list[widgets.Results] = []
-    new, past, pairs = st.tabs(["New", "History", "SR and non-SR"])
+    new, past, pairs = st.tabs(["New", "Trends", "SR and non-SR"])
     with new:
         _new(ctx, metrics, backups)
     with past:
-        _history(ctx, metrics, backups)
+        trends.show(ctx, view)
+        _report(ctx, backups)
     with pairs:
         st.caption(
             f"{NOT_QUALIFIED} **SR / non-SR** is the workbook's ratio: below 1 is sharper. "
@@ -59,16 +65,13 @@ def show(ctx: Context) -> None:
             st.info("No pairs yet.")
 
 
-def _metrics(ctx: Context) -> dict[str, results.Metric]:
-    own = ctx.folder.home / "config" / "metrics.yaml"
-    return results.load_metrics(own if own.exists() else None)
-
-
 def _new(ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets.Results]) -> None:
     """Read the backups into ``backups`` and offer what is new in them."""
+    _run(ctx)
     where = folders(ctx)
     if not where:
         st.info("Choose the folders with the widgets' backups on the **Settings** page first.")
+        _waiting(ctx, backups)
         return
     try:
         found, problems = widgets.sources(where)
@@ -105,6 +108,7 @@ def _new(ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets
         _file(ctx, waiting, backups, metrics)
     elif not unknown:
         st.success("Every result is filed." if found else "There are no backups yet.")
+    _waiting(ctx, backups)
     count = results.to_refresh(ctx.reader, backups)
     if count:
         st.write(f"{count} filed result(s) were changed in a widget, or can now be paired.")
@@ -114,6 +118,56 @@ def _new(ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets
             f"{count} result(s) were updated.",
         ):
             st.rerun()
+
+
+def _waiting(ctx: Context, backups: list[widgets.Results]) -> None:
+    """List filed images that the analysis workstation has not worked on (ANA-13)."""
+    found = results.waiting(ctx.reader, backups)
+    if not found:
+        return
+    st.subheader(f"Waiting for analysis: {len(found)}")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Task": w.task.id,
+                    "Instrument": w.task.data["asset"],
+                    "Test": w.task.data["code"],
+                    "Files": w.files,
+                    "Folder in the image folder": w.folder,
+                    "Filed": w.since,
+                }
+                for w in found
+            ]
+        ),
+        hide_index=True,
+    )
+    st.caption(
+        "Analyse these on the analysis workstation, not at the microscope. A task leaves this "
+        "list with its first result."
+    )
+
+
+def _run(ctx: Context) -> None:
+    """Start the widgets, on the computer that is set up for it (ANA-05)."""
+    local = homes.local_root()
+    for job in jobs.load(local):
+        text, started = jobs.state(local, job)
+        left, right = st.columns([3, 1], vertical_alignment="center")
+        when = f" ({started.replace('T', ' ').rstrip('Z')} UTC)" if started else ""
+        left.write(f"**{job.name}** on this workstation: {text}{when}")
+        if right.button("Analyse new images", key=f"run.{job.name}", disabled=text == "Running"):
+            try:
+                jobs.start(local, job)
+            except (SharedError, OSError) as exc:
+                st.error(str(exc))
+            else:
+                flash(f"{job.name} was started. You can go on working or close the hub.")
+                st.rerun()
+        log = jobs.log_file(local, job)
+        if started and log.exists():
+            with st.expander(f"Messages of {job.name}"):
+                st.code(log.read_text("utf-8", errors="replace")[-5000:], language=None)
 
 
 def _computers(found: list[widgets.Source], said: list[widgets.Row]) -> None:
@@ -248,39 +302,6 @@ def _short(session: widgets.Row, metrics: dict[str, results.Metric]) -> str:
     return "; ".join(parts)
 
 
-def _history(
-    ctx: Context, metrics: dict[str, results.Metric], backups: list[widgets.Results]
-) -> None:
-    chosen = st.selectbox("Value", list(metrics), format_func=lambda i: metrics[i].name)
-    metric = metrics[chosen]
-    st.caption(f"{metric.definition}. {metric.caveat}".rstrip(". ") + f". {NOT_QUALIFIED}")
-    found = results.series(ctx.reader, metric)
-    if not found:
-        st.info("No results yet.")
-        return
-    _report(ctx, backups)
-    st.write("Results that differ in what is shown here are never put together.")
-    for one in found:
-        parts = [one.asset, one.objective, one.mode, one.channel]
-        parts += [f"lot {one.lot}" if one.lot else "lot unknown", one.settings]
-        parts += [f"definition v{one.version}, analysis {one.analysis}"]
-        st.write("**" + " · ".join(p for p in parts if p) + "**")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "Taken": p.day,
-                        f"{metric.name} ({metric.unit})" if metric.unit else metric.name: p.value,
-                        "Task": p.task,
-                        "Excluded": p.excluded,
-                    }
-                    for p in one.points
-                ]
-            ),
-            hide_index=True,
-        )
-
-
 def _report(ctx: Context, backups: list[widgets.Results]) -> None:
     """Find and check the widget's report of one image (ANA-11)."""
     sessions = ctx.reader.all(results.SESSION)
@@ -303,6 +324,41 @@ def _report(ctx: Context, backups: list[widgets.Results]) -> None:
         return
     if not found:
         st.info("No report with this image's name is in the result folders.")
+
+
+def workstation() -> None:
+    """Choose which widgets this computer runs. It is kept on this computer."""
+    st.subheader("Analysis on this computer")
+    st.caption(
+        "Only for the analysis workstation. Leave it empty on the microscopes' computers: "
+        "an analysis there keeps people from working."
+    )
+    local = homes.local_root()
+    columns = ["program", "config"]
+    rows = [{"program": j.program, "config": j.config} for j in jobs.load(local)]
+    edited = st.data_editor(
+        pd.DataFrame(rows, columns=columns, dtype=object),
+        num_rows="dynamic",
+        hide_index=True,
+        column_config={
+            "program": st.column_config.TextColumn("Widget program (psfwidget or mtwidget)"),
+            "config": st.column_config.TextColumn("Its automation configuration (.toml)"),
+        },
+        key="workstation",
+    )
+    wanted = [
+        jobs.Job(str(r["program"] or "").strip(), str(r["config"] or "").strip())
+        for r in edited.fillna("").to_dict("records")
+        if r["program"] or r["config"]
+    ]
+    if st.button("Save for this computer", disabled=wanted == jobs.load(local)):
+        try:
+            jobs.save(local, wanted)
+        except (SharedError, OSError) as exc:
+            st.error(str(exc))
+        else:
+            flash("Saved for this computer.")
+            st.rerun()
 
 
 def setting(ctx: Context) -> None:

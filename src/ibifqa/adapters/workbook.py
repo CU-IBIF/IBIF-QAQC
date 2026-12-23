@@ -12,6 +12,7 @@ import io
 import re
 import warnings
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -28,6 +29,8 @@ from ibifqa.store.records import Reader, Record, Writer
 
 IMPORTED = "imported from "
 """Start of the reason of every imported revision."""
+
+Row = dict[str, Any]
 
 EXTRA = "extra"
 """Key under which values from columns the hub does not know are kept."""
@@ -225,18 +228,9 @@ def plan_import(path: Path, reader: Reader) -> Plan:
     WorkbookError
         If the file is not a workbook or a known sheet lacks a column.
     """
-    try:
-        content = path.read_bytes()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # openpyxl on styles it drops
-            shown = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
-            raw = openpyxl.load_workbook(io.BytesIO(content))
-    except Exception as exc:  # openpyxl raises many kinds for a wrong file
-        raise WorkbookError(f"{path.name} cannot be read as a workbook: {exc}") from exc
+    content, shown, raw = _open(path)
     plan = Plan(path.name, hashlib.sha256(content).hexdigest(), [], [])
     names = {s.name for s in SHEETS}
-    if not names & set(shown.sheetnames):
-        raise WorkbookError(f"{path.name} has none of the QA workbook's sheets")
     for sheet in SHEETS:
         report = SheetReport(sheet.name)
         plan.reports.append(report)
@@ -249,6 +243,36 @@ def plan_import(path: Path, reader: Reader) -> Plan:
         if name not in names:
             plan.reports.append(SheetReport(name, notes=["unknown sheet, not imported"]))
     return plan
+
+
+def read_rows(path: Path) -> tuple[dict[str, list[Row]], list[str]]:
+    """Return the rows of every known sheet, and what could not be read."""
+    _, shown, raw = _open(path)
+    found, problems = {}, []
+    for sheet in SHEETS:
+        if sheet.name not in shown.sheetnames:
+            problems.append(f"there is no sheet {sheet.name}")
+            continue
+        report = SheetReport(sheet.name)
+        rows = _rows(sheet, shown[sheet.name], raw[sheet.name], report)
+        found[sheet.name] = [data for _, data in rows]
+        problems += [f"{sheet.name}, {text}" for text in report.problems]
+    return found, problems
+
+
+def _open(path: Path) -> tuple[bytes, Any, Any]:
+    """Open a workbook twice: with the results of its formulas, and with the formulas."""
+    try:
+        content = path.read_bytes()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # openpyxl on styles it drops
+            shown = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+            raw = openpyxl.load_workbook(io.BytesIO(content))
+    except Exception as exc:  # openpyxl raises many kinds for a wrong file
+        raise WorkbookError(f"{path.name} cannot be read as a workbook: {exc}") from exc
+    if not {s.name for s in SHEETS} & set(shown.sheetnames):
+        raise WorkbookError(f"{path.name} has none of the QA workbook's sheets")
+    return content, shown, raw
 
 
 def _compare(
@@ -330,17 +354,29 @@ def _cell(column: Column, value: Any) -> Any:
     return moment if len(str(value)) > 10 else moment.date()
 
 
-def export(reader: Reader, path: Path) -> dict[str, int]:
-    """Write all records in the workbook's layout; return the rows per sheet."""
+def export(
+    reader: Reader, path: Path, filled: Mapping[tuple[str, str], Row] | None = None
+) -> dict[str, int]:
+    """Write all records in the workbook's layout; return the rows per sheet.
+
+    ``filled`` holds values the hub works out, by sheet kind and record ID.
+    """
+    filled = filled or {}
+
+    def complete(record: Record) -> Row:
+        more = filled.get((record.kind, record.id), {})
+        both = {**record.data.get(EXTRA, {}), **more.get(EXTRA, {})}
+        return {**record.data, **more, EXTRA: both}
+
     book = openpyxl.Workbook()
     if book.active is not None:
         book.remove(book.active)
     counts = {}
     tasks = len(reader.all("task"))
     for sheet in SHEETS:
-        records = reader.all(sheet.kind)
+        records = [complete(r) for r in reader.all(sheet.kind)]
         page = book.create_sheet(sheet.name)
-        extra = list(dict.fromkeys(h for r in records for h in r.data.get(EXTRA, {})))
+        extra = list(dict.fromkeys(h for r in records for h in r[EXTRA]))
         page.append([c.header for c in sheet.columns] + extra)
         for number, record in enumerate(records, start=2):
             for i, column in enumerate(sheet.columns, start=1):
@@ -348,11 +384,11 @@ def export(reader: Reader, path: Path) -> dict[str, int]:
                     text = column.formula.format(r=number, n=max(tasks + 1, 2))
                     page.cell(number, i, text)
                     continue
-                value = _cell(column, record.data.get(column.key))
+                value = _cell(column, record.get(column.key))
                 cell = page.cell(number, i, value)
                 _as_text(cell, value)
             for i, header in enumerate(extra, start=len(sheet.columns) + 1):
-                value = record.data.get(EXTRA, {}).get(header)
+                value = record[EXTRA].get(header)
                 _as_text(page.cell(number, i, value), value)
         _style(page, sheet, len(records))
         counts[sheet.name] = len(records)
