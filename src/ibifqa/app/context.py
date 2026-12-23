@@ -11,12 +11,11 @@ from typing import Any
 
 import streamlit as st
 
-from ibifqa.photos.catalogue import Catalogue, CatalogueError, load_catalogue
+from ibifqa.photos.catalogue import Catalogue, CatalogueError
 from ibifqa.photos.inbox import PhotoError
-from ibifqa.services import control
-from ibifqa.services.collect import Forms, load_forms
+from ibifqa.services import control, programme
+from ibifqa.services.collect import Forms
 from ibifqa.services.control import Overview
-from ibifqa.services.objectives import with_objectives
 from ibifqa.services.people import setting
 from ibifqa.services.results import Metric, load_metrics
 from ibifqa.services.schedule import RuleError
@@ -53,18 +52,18 @@ class Context:
         """Tooltip of a disabled control."""
         return None if self.holder is None else f"Editing now: {self.holder.describe()}"
 
-    def config(self, name: str) -> Path | None:
-        """Return the data folder's own version of a configuration file, if it has one."""
+    def config(self, name: str) -> Path:
+        """Return the data folder's own version of a configuration file, or the starting one."""
         own = self.folder.home / "config" / name
-        return own if own.exists() else None
+        return own if own.exists() else programme.source(self.reader, name)
 
     def catalogue(self) -> Catalogue:
-        """Return the inspection points, with the listed objectives."""
-        return with_objectives(load_catalogue(self.config("inspection_points.yaml")), self.reader)
+        """Return what photos can show."""
+        return programme.catalogue(self.reader, self.config("inspection_points.yaml"))
 
     def forms(self) -> Forms:
-        """Return the forms: the folder's own, or the draft."""
-        return load_forms(self.config("forms.yaml"))
+        """Return what each task asks for."""
+        return programme.forms(self.reader, self.config("forms.yaml"))
 
     def overview(self) -> Overview:
         """Return every result with its assessment, worked out once for each version."""

@@ -21,15 +21,17 @@ from streamlit.testing.v1 import AppTest
 
 from conftest import network
 from ibifqa.app import context, launch
+from ibifqa.config import EXAMPLE
 from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.photos.synthetic import render, save
-from ibifqa.services import collect, people, schedule
+from ibifqa.services import collect, people, registers, schedule, signing
 from ibifqa.services.schedule import RuleError
 from ibifqa.services.selftest import SAMPLES
 from ibifqa.shared import home as homes
 from ibifqa.shared.folder import DataFolder
 from ibifqa.shared.identity import Actor
 from ibifqa.shared.locks import Session
+from ibifqa.store.records import Writer
 
 MAIN = str(Path(launch.__file__).with_name("main.py"))
 ANN = Actor("Ann", "LAB\\ann", "PC1")
@@ -122,7 +124,7 @@ def test_first_start(tmp_path: Path) -> None:
     app.text_input[0].input("Ann").run()
     press(app, "Add me")
     assert app.title[0].value == "Today"
-    assert "Import the workbook" in app.info[0].value
+    assert "**Setup**" in app.info[0].value
 
 
 @pytest.mark.req("SCH-02", "SCH-05")
@@ -190,7 +192,7 @@ def test_server_answers_only_this_computer(tmp_path: Path) -> None:
 
 PAGE = """
 from ibifqa.app import context, decisions, filing, lenses, pages
-from ibifqa.app import plan, registers, reporting, results
+from ibifqa.app import plan, registers, reporting, results, setup
 from ibifqa.services import people
 from ibifqa.shared import home
 folder = home.open_home(home.local_root())
@@ -216,6 +218,7 @@ PAGES = (
     "lenses.show",
     "registers.show",
     "plan.show",
+    "setup.show",
     "pages.data",
     "pages.settings",
 )
@@ -253,7 +256,7 @@ def test_outcomes_are_saved_from_one_table(folder: DataFolder) -> None:
         tasks = reader.all("task")
         assert {t.id for t in tasks} == {"Q05-01", "Q05-06"}
     session = Session(folder.home)
-    forms = collect.load_forms()
+    forms = collect.load_forms(EXAMPLE / "forms.yaml")
     rows: list[dict[str, Any]] = [
         {"task": "Q05-01", "outcome": "Done", "minutes": None, "note": None},
         {"task": "Q05-06", "outcome": "Problem", "minutes": 5.0, "note": "dim"},
@@ -289,7 +292,7 @@ def test_form_keeps_a_draft_and_finishes(folder: DataFolder) -> None:
 
 @pytest.mark.req("COL-11", "COL-12")
 def test_inbox_files_only_what_is_confirmed(folder: DataFolder) -> None:
-    catalogue = load_catalogue()
+    catalogue = load_catalogue(EXAMPLE / "inspection_points.yaml")
     now = datetime.combine(date.today(), datetime.min.time())
     for minutes, name, point in ((0, "n2.png", "FAC-N2"), (1, "image1.png", "FAC-CO2")):
         picture = render(catalogue, point, size=(1200, 900), seed=minutes)
@@ -316,7 +319,7 @@ def test_inbox_files_only_what_is_confirmed(folder: DataFolder) -> None:
 def test_photos_on_a_network_drive(folder: DataFolder, tmp_path: Path) -> None:
     home = network(folder.home)
     homes.remember(tmp_path / "local", home)
-    catalogue = load_catalogue()
+    catalogue = load_catalogue(EXAMPLE / "inspection_points.yaml")
     picture = render(catalogue, "FAC-N2", size=(1200, 900))
     save(picture, home / "inbox" / "n2.png", taken=datetime.now())
     app = show("pages.photos")
@@ -643,3 +646,42 @@ def test_reports_files_and_new_tasks_on_the_pages(folder: DataFolder) -> None:
     press(app, "Add task")
     with folder.read() as reader:
         assert "Look at the filter" in {t.data.get("activity") for t in reader.all("task")}
+
+
+@pytest.mark.req("SCH-11", "SCH-07")
+def test_setup_of_a_new_facility(tmp_path: Path) -> None:
+    """From an empty folder to a first schedule, on the pages and without a workbook."""
+    (tmp_path / "home").mkdir()
+    folder = DataFolder.create(tmp_path / "home", tmp_path / "local")
+    homes.remember(tmp_path / "local", folder.home)
+    session = Session(folder.home)
+
+    def fill(w: Writer) -> None:
+        people.add_me(w, "Ann")
+        signing.set_role(w, w.all("person")[0], "Approver")
+
+    folder.change(session, ANN, "setup", fill)
+    folder.change(session, ANN, "word", lambda w: signing.set_passphrase(w, "correct horse"))
+    app = show("setup.show")
+    assert app.title[0].value == "Setup"
+    assert "Instruments, each with a tier" in " ".join(m.value for m in app.markdown)
+    next(n for n in app.number_input if n.label.startswith("Staff minutes")).set_value(90)
+    app.run()
+    press(app, "Save minutes")
+    rows = [{"id": "LS1", "name": "Light sheet", "tier": "A"}]
+    folder.change(session, ANN, "assets", lambda w: registers.save_table(w, "asset", rows, ""))
+    session.stop()
+
+    for name in ("setup.show", "registers.service", "lenses.show", "registers.show"):
+        assert not show(name).error
+    app = show("plan.show")
+    assert "ready to be planned" in app.info[0].value
+    next(d for d in app.date_input if d.label == "First Monday").set_value(date(2031, 3, 3))
+    app.run()
+    next(t for t in app.text_input if "passphrase" in t.label).input("correct horse")
+    press(app, "Approve and use")
+    with folder.read() as reader:
+        tasks = reader.all("task")
+        assert {t.data["asset"] for t in tasks} == {"FAC", "LS1"}
+        assert min(t.data["due"] for t in tasks) >= "2031-03-03"
+        assert schedule.cap(reader) == 90

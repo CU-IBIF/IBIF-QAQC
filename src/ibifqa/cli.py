@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from ibifqa import __version__
+from ibifqa import __version__, config
 from ibifqa.photos.catalogue import Catalogue, CatalogueError, load_catalogue
 from ibifqa.photos.evaluate import evaluate, read_answers
 from ibifqa.photos.identify import DueTask, suggest
@@ -56,14 +56,15 @@ def _reset_password(args: argparse.Namespace, _: Catalogue) -> int:
     return 0
 
 
-def _with_data(catalogue: Catalogue, home: Path) -> Catalogue:
-    """Return the catalogue with the objectives listed in a data folder."""
-    from ibifqa.services.objectives import with_objectives
+def _with_data(points: Path | None, home: Path) -> Catalogue:
+    """Return what photos can show in the programme of a data folder."""
+    from ibifqa.services import programme
     from ibifqa.shared.folder import DataFolder
     from ibifqa.shared.home import local_root
 
     with DataFolder(home, local_root()).read() as reader:
-        return with_objectives(catalogue, reader)
+        own = home / "config" / "inspection_points.yaml"
+        return programme.catalogue(reader, points or (own if own.exists() else None))
 
 
 def _scan(args: argparse.Namespace, catalogue: Catalogue) -> int:
@@ -280,9 +281,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line; return the exit status."""
     args = build_parser().parse_args(argv)
     try:
-        catalogue = load_catalogue(args.catalogue)
         if getattr(args, "data", None):
-            catalogue = _with_data(catalogue, args.data)
+            catalogue = _with_data(args.catalogue, args.data)
+        else:  # nothing says which facility it is
+            example = config.path("inspection_points.yaml", example=True)
+            catalogue = load_catalogue(args.catalogue or example)
         status: int = args.run(args, catalogue)
     except (ValueError, OSError, CatalogueError, SharedError) as exc:
         print(f"ibifqa: {exc}", file=sys.stderr)

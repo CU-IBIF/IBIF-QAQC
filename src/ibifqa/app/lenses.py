@@ -10,7 +10,7 @@ import streamlit as st
 
 from ibifqa.app import pictures
 from ibifqa.app.context import PROBLEMS, Context
-from ibifqa.photos.catalogue import FACILITY, Catalogue
+from ibifqa.photos.catalogue import Catalogue
 from ibifqa.photos.engraving import read_barrel
 from ibifqa.photos.inbox import Photo, read_photo, with_text
 from ibifqa.services import collect, objectives
@@ -35,7 +35,11 @@ def show(ctx: Context) -> None:
     except PROBLEMS as exc:
         st.error(str(exc))
         return
-    names = {a.id: a.name for a in catalogue.assets.values() if a.id != FACILITY}
+    seen = {p.asset for p in catalogue.points.values() if p.stand_in or p.magnification}
+    names = {a.id: a.name for a in catalogue.assets.values() if a.id in seen}
+    if not names:
+        st.info("There are no instruments yet. Add them on the **Setup** page.")
+        return
     asset = st.selectbox(
         "Microscope", list(names), format_func=names.__getitem__, key="lens.scope"
     )

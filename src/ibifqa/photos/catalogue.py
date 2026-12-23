@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from ibifqa import config
 
 FACILITY = "FAC"
 """Asset of points that belong to no instrument (gas, desiccant, supplies)."""
@@ -180,5 +181,5 @@ def parse_catalogue(text: str) -> Catalogue:
 
 def load_catalogue(path: Path | None = None) -> Catalogue:
     """Read a catalogue file, or the draft that comes with the program."""
-    source = files("ibifqa") / "config" / "inspection_points.yaml" if path is None else path
+    source = path or config.path("inspection_points.yaml")
     return parse_catalogue(source.read_text("utf-8"))

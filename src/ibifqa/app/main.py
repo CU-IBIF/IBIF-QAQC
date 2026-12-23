@@ -8,7 +8,7 @@ from pathlib import Path
 import streamlit as st
 from streamlit.navigation.page import StreamlitPage as Page
 
-from ibifqa.app import decisions, filing, lenses, pages, plan, registers, reporting, results
+from ibifqa.app import decisions, filing, lenses, pages, plan, registers, reporting, results, setup
 from ibifqa.app.context import PROBLEMS, Context, app_session, flash, show_flash, sidebar
 from ibifqa.services import people
 from ibifqa.shared import home as homes
@@ -137,7 +137,11 @@ def _navigate(context: Context) -> None:
                 page(registers.show, "Registers"),
                 page(plan.show, "Schedule"),
             ],
-            "Hub": [page(pages.data, "Data"), page(pages.settings, "Settings")],
+            "Hub": [
+                page(setup.show, "Setup"),
+                page(pages.data, "Data"),
+                page(pages.settings, "Settings"),
+            ],
         },
         expanded=True,
     )

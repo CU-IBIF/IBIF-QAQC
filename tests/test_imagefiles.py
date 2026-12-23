@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from ibifqa.config import EXAMPLE
 from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.services import imagefiles, schedule
 from ibifqa.services.imagefiles import Found, Proposal
@@ -21,7 +22,7 @@ from ibifqa.shared.locks import Session
 from ibifqa.store.records import Record, Writer
 
 ANN = Actor("Ann", "ann", "PC1")
-SHIPPED = load_catalogue()
+SHIPPED = load_catalogue(EXAMPLE / "inspection_points.yaml")
 SCHEDULE = {
     "Q01-03": ("980", "FAST"),
     "Q01-04": ("SD", "FAST"),

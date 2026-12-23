@@ -51,7 +51,7 @@ def board(ctx: Context) -> None:
         st.error(str(exc))
         return
     if not lines:
-        st.info("There are no instruments yet. Import the workbook on the **Data** page.")
+        st.info("There are no instruments yet. Add them on the **Setup** page.")
         return
     st.dataframe(
         pd.DataFrame(

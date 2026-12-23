@@ -131,6 +131,7 @@ corrections add a revision and the original stays readable.
 | SCH-06 | The system shall show planned, actual, and reserve minutes per week against the cap (240 by default), and warn before a change takes a week over it. | M | M1 | UN-01 |
 | SCH-07 | The system shall generate a schedule from tier and cadence rules, which can be changed on a page, for a new period or in place of the open tasks of the present one, for review and approval before use. Finished tasks, repeats, service, validation, and tasks added by hand shall stay. | M | M3 | UN-01 |
 | SCH-10 | Tasks shall be added by hand on a page. A service that was done but whose visit is not recorded shall be pointed out and can be made a task, which ends when the visit is recorded. | M | M4 | UN-01, UN-07 |
+| SCH-11 | The programme shall be described in the hub: instruments, tests with their cadence, form, and analysis, photo points, references, and the weekly minutes, each with its history. A new data folder shall need no workbook and name no instrument, person, or date; schedule dates shall follow from the first Monday chosen. The IBIF programme shall be an example that can be chosen, and used for a schedule imported from its workbook. | M | M4 | UN-01, UN-08, UN-16 |
 | SCH-08 | The system shall report cadence coverage per asset and test: last done, next due, and gaps longer than the required interval. | S | M3 | UN-01, UN-14 |
 | SCH-09 | When a service visit date changes, the system shall propose moving the linked before and after checks with it. | S | M3 | UN-07, UN-01 |
 
@@ -558,6 +559,7 @@ Consequences for this plan:
 | Which limits exist (question 11)? | They are entered in the hub by its users, with a record of when they are set and changed | CTL-04 |
 | How is the SP8 service of 2026-12-17 recorded? | As a task for now; all tasks and the schedule may have to be rebuilt | SCH-07, SCH-10 |
 | SNR and SBR of BPAE (question 10) | MicrotubuleWidget's definitions | ANA-08, [source review](SOURCE_REVIEW.md) F-05 |
+| For whom is the hub (2026-12-23)? | For the QA programme of any microscopy facility. Dates, users, and resources are set at runtime, with the protocol and workbook as reference | SCH-11 |
 
 ### 8.2 Open
 

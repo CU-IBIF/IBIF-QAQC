@@ -12,6 +12,7 @@ import pytest
 
 from ibifqa.adapters.workbook import export, plan_import
 from ibifqa.cli import main
+from ibifqa.config import EXAMPLE
 from ibifqa.services import collect, people, problems, registers, schedule
 from ibifqa.services.schedule import RuleError
 from ibifqa.shared import snapshots
@@ -22,7 +23,7 @@ from ibifqa.store import records
 from ibifqa.store.records import Record, Writer
 
 ANN = Actor("Ann", "ann", "PC1")
-FORMS = collect.load_forms()
+FORMS = collect.load_forms(EXAMPLE / "forms.yaml")
 DAY = date(2027, 1, 5)
 Change = Callable[[Callable[[Writer], Any]], Any]
 

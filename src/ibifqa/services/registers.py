@@ -18,6 +18,7 @@ from ibifqa.store.records import Reader, Record, Writer
 Row = dict[str, Any]
 
 STATES = ("Active", "Dormant")
+_ASSET = re.compile(r"[A-Z0-9]{1,12}")
 SOON_DAYS = 30
 """Expiry and service this close are pointed out."""
 
@@ -62,6 +63,11 @@ def save_table(writer: Writer, kind: str, rows: Sequence[Row], reason: str) -> i
                         f"{', '.join(column.choices)}."
                     )
             new[name] = value
+        if record is None and kind == "asset" and not _ASSET.fullmatch(record_id):
+            raise RuleError(
+                f"{record_id}: use 1 to 12 capitals and digits for a new instrument. "
+                "The ID becomes part of file names."
+            )
         if record is not None and new == old:
             continue
         if record is not None and not reason.strip():
@@ -218,6 +224,28 @@ def _iso(value: Any) -> date | None:
         return date.fromisoformat(str(value)[:10])
     except ValueError:
         return None
+
+
+def add_service(
+    writer: Writer, asset: str, equipment: str, months: int, last: date | None, today: date
+) -> Record:
+    """Put an asset on the service register (SVC-01)."""
+    if writer.get("asset", asset) is None:
+        raise RuleError("Choose a registered asset.")
+    if any(r.data["asset"] == asset for r in writer.all("service")):
+        raise RuleError(f"{asset} is already on the service register.")
+    if not 1 <= months <= 120:
+        raise RuleError("The interval must be 1 to 120 months.")
+    if last is not None and last > today:
+        raise RuleError("The last service cannot be in the future.")
+    data: Row = {c.key: None for c in BY_KIND["service"].columns if not c.formula}
+    data |= {
+        "asset": asset,
+        "equipment": equipment.strip() or asset,
+        "interval_months": months,
+        "visit": last.isoformat() if last else None,
+    }
+    return writer.put("service", asset, data, base=0)
 
 
 def book(writer: Writer, record: Record, day: date) -> Record:

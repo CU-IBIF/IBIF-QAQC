@@ -9,7 +9,8 @@ import streamlit as st
 
 from ibifqa.app.context import PROBLEMS, Context
 from ibifqa.app.decisions import sign_box
-from ibifqa.services import planning, schedule
+from ibifqa.photos.catalogue import FACILITY
+from ibifqa.services import planning, programme, schedule
 
 
 def show(ctx: Context) -> None:
@@ -17,23 +18,25 @@ def show(ctx: Context) -> None:
     st.title("Schedule")
     today = date.today()
     tasks = ctx.reader.all("task")
-    if not tasks:
-        st.info("There are no tasks yet. Import the workbook on the **Data** page.")
-        return
     try:
         cadences = planning.cadences(ctx.reader, ctx.config("cadence.yaml"))
         found = planning.coverage(ctx.reader, cadences, today)
     except PROBLEMS as exc:
         st.error(str(exc))
         return
+    if not cadences:
+        st.info("No instrument has a test yet. Set them on the **Setup** page.")
+        return
     gaps = [c for c in found if c.problem]
     st.subheader("Cadence")
-    if gaps:
+    if not tasks:
+        st.info(f"{len(found)} tests are ready to be planned. Nothing is in the schedule yet.")
+    elif gaps:
         st.warning(f"{len(gaps)} of {len(found)} tests are not on their cadence.")
     else:
         st.success("Every test is on its cadence.")
     every = st.toggle("Show all")
-    if every or gaps:
+    if every or (tasks and gaps):
         st.dataframe(
             pd.DataFrame(
                 [
@@ -55,9 +58,11 @@ def show(ctx: Context) -> None:
     with st.expander("Add a task"):
         _add(ctx)
     st.subheader("New schedule")
-    last = max(schedule.due(t) for t in tasks)
-    st.caption(f"The present schedule ends on {last}.")
-    with st.expander("Continue or rebuild the schedule"):
+    last = max((schedule.due(t) for t in tasks), default=None)
+    if last:
+        st.caption(f"The present schedule ends on {last}.")
+    title = "Continue or rebuild the schedule" if last else "Make the first schedule"
+    with st.expander(title, expanded=not last):
         _new_schedule(ctx, cadences, last)
 
 
@@ -74,7 +79,9 @@ def _cadence(ctx: Context, cadences: list[planning.Cadence]) -> None:
         column_config={
             "asset": st.column_config.SelectboxColumn("Instrument", options=assets, required=True),
             "code": st.column_config.SelectboxColumn(
-                "Test", options=sorted(planning.ROUTINE), required=True
+                "Test",
+                options=sorted(programme.rules(ctx.reader, ctx.config("cadence.yaml"))),
+                required=True,
             ),
             "weeks": st.column_config.NumberColumn(
                 "Every … weeks", min_value=1, max_value=60, step=1, required=True
@@ -95,9 +102,13 @@ def _cadence(ctx: Context, cadences: list[planning.Cadence]) -> None:
 
 
 def _add(ctx: Context) -> None:
+    codes = {t.data["code"] for t in ctx.reader.all("task")} | programme.RESERVED
+    codes |= programme.rules(ctx.reader, ctx.config("cadence.yaml")).keys()
     left, middle, right = st.columns(3)
-    asset = left.selectbox("Instrument", sorted(r.id for r in ctx.reader.all("asset")))
-    code = middle.selectbox("Test", sorted({t.data["code"] for t in ctx.reader.all("task")}))
+    asset = left.selectbox(
+        "Instrument", sorted({FACILITY} | {r.id for r in ctx.reader.all("asset")})
+    )
+    code = middle.selectbox("Test", sorted(codes))
     day = right.date_input("Due", date.today())
     activity = left.text_input("What is to be done")
     minutes = middle.number_input("Minutes", 0, 600, 10)
@@ -111,8 +122,8 @@ def _add(ctx: Context) -> None:
         st.rerun()
 
 
-def _new_schedule(ctx: Context, cadences: list[planning.Cadence], last: date) -> None:
-    rebuild = (
+def _new_schedule(ctx: Context, cadences: list[planning.Cadence], last: date | None) -> None:
+    rebuild = bool(last) and (
         st.radio(
             "What",
             ["Continue after the present schedule", "Rebuild the present schedule"],
@@ -121,9 +132,9 @@ def _new_schedule(ctx: Context, cadences: list[planning.Cadence], last: date) ->
         == "Rebuild the present schedule"
     )
     today = date.today()
-    monday = (today if rebuild else last) + timedelta(days=7)
+    monday = (today if rebuild or last is None else last) + timedelta(days=7)
     monday -= timedelta(days=monday.weekday())
-    usual = max(1, min(60, (last - monday).days // 7 + 1)) if rebuild else 26
+    usual = max(1, min(60, (last - monday).days // 7 + 1)) if rebuild and last else 26
     left, right = st.columns(2)
     start = left.date_input("First Monday", monday, key=f"start.{rebuild}")
     weeks = int(right.number_input("Weeks", 1, 60, usual, key=f"weeks.{rebuild}"))

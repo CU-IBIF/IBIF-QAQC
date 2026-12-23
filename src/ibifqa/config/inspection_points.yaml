@@ -1,28 +1,9 @@
-# What inspection photos can show: DRAFT, to be confirmed by the facility.
-#
-# Assets come from the workbook's Instruments sheet. "words" are looked for in
-# the names of photos and image files (whole words, any case).
-#
-# Objectives are not listed here: add them on the Objectives page, from a photo
-# of the top face and one of the barrel.
+# What photos can show in a new programme. Instruments come from the register, and
+# more points are added on the Setup page.
 
 assets:
   FAC: {name: Facility, words: []}
-  "980": {name: Zeiss LSM 980 Airyscan, words: ["980", lsm980, airyscan]}
-  SD: {name: Nikon Ti-2 CSU-X1 spinning disk, words: [sd, spd, ti2, csu, spinning]}
-  AXR: {name: Nikon AX R / NSPARC, words: [axr, nsparc]}
-  SP8: {name: Leica SP8, words: [sp8, leica]}
-  "710": {name: Zeiss LSM 710, words: ["710", lsm710]}
-  IXM: {name: ImageXpress Micro 4, words: [ixm, imagexpress]}
-  THC: {name: Zeiss widefield THC, words: [thc]}
-  NWF: {name: Nikon widefield DG4, words: [nwf, dg4]}
-  TIRF: {name: Olympus TIRF, words: [tirf, olympus]}
-  AXIO: {name: Zeiss Axioplan, words: [axio, axioplan]}
 
 points:
-  FAC-N2: {asset: FAC, name: N2 gauge, words: [n2, nitrogen]}
-  FAC-CO2: {asset: FAC, name: CO2 supply gauge, words: [co2]}
-  FAC-DESICCANT: {asset: FAC, name: Desiccant, words: [desiccant, dessicant, silica]}
+  FAC-GAS: {asset: FAC, name: Gas gauges, words: [gas, gauge, n2, co2]}
   FAC-SUPPLIES: {asset: FAC, name: Supplies, words: [supplies, supply]}
-  980-CO2: {asset: "980", name: Incubation CO2 readback, words: [co2, incubation, incubator]}
-  980-COOLING: {asset: "980", name: Cooling loop and chiller, words: [cooling, chiller, coolant]}

@@ -6,7 +6,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from importlib.resources import files
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -14,8 +13,8 @@ from typing import Any
 import yaml
 
 from ibifqa.adapters.layout import BY_KIND
-from ibifqa.services import people, signing
-from ibifqa.services.schedule import DEFAULT_CAP, RuleError, due, is_open, next_id, set_status
+from ibifqa.services import people, programme, signing
+from ibifqa.services.schedule import RuleError, cap, due, is_open, next_id, set_status
 from ibifqa.store.records import Reader, Record, Writer
 
 Row = dict[str, Any]
@@ -45,9 +44,8 @@ def cadences(reader: Reader, path: Path | None = None) -> list[Cadence]:
     Minutes, wording, and weekday are those of the present schedule. What was changed
     on the Schedule page comes last and wins.
     """
-    source = files("ibifqa") / "config" / "cadence.yaml" if path is None else path
     try:
-        rules = yaml.safe_load(source.read_text("utf-8"))["cadence"]
+        rules = programme.rules(reader, path)
         earlier: dict[tuple[str, str], list[Record]] = defaultdict(list)
         for task in reader.all("task"):
             if not task.data.get("repeat_of"):
@@ -68,6 +66,8 @@ def cadences(reader: Reader, path: Path | None = None) -> list[Cadence]:
             past = earlier.get((asset, code), [])
             minutes = [float(t.data["plan_min"]) for t in past if t.data.get("plan_min")]
             last = past[-1].data if past else {}
+            if "minutes" in (own := rule.get("own", [])):  # changed on the Setup page
+                minutes = []
             usual = median(minutes) if minutes else float(rule.get("minutes", 10))
             found.append(
                 Cadence(
@@ -76,8 +76,8 @@ def cadences(reader: Reader, path: Path | None = None) -> list[Cadence]:
                     int(row["weeks"]),
                     tuple(int(d) for d in rule.get("days", [])),
                     float(row.get("minutes") or usual),
-                    str(last.get("activity") or rule.get("activity") or code),
-                    str(last.get("destination") or rule.get("destination") or ""),
+                    str(_first("activity", last, rule, own) or code),
+                    str(_first("destination", last, rule, own) or ""),
                 )
             )
         return found
@@ -113,6 +113,11 @@ def set_cadences(
     for asset, code in known.keys() - seen:
         own[asset, code] = {"asset": asset, "code": code, "weeks": 0, "minutes": None}
     return people.set_setting(writer, OWN, list(own.values()), reason.strip())
+
+
+def _first(key: str, last: Row, rule: Row, own: Sequence[str]) -> Any:
+    """Return the wording of the last task, or the rule's if someone changed it."""
+    return (None if key in own else last.get(key)) or rule.get(key)
 
 
 def _dormant(asset: Record) -> bool:
@@ -225,6 +230,10 @@ def draft(
             load[week] += cost
             placed.append((week, cadence))
     mondays = [start + timedelta(weeks=w) for w in range(weeks)]
+    # An instrument that is new has no usual day: spread these over the week.
+    known = {asset for asset, _ in past}
+    fresh = sorted({c.asset for c in wanted} - known)
+    spread = {asset: n % 5 for n, asset in enumerate(fresh)}
     numbers, new = _numbers(reader, mondays)
     tasks: list[Row] = []
     taken: set[str] = set()
@@ -233,7 +242,8 @@ def draft(
             (day, c.asset, c.code, c)
             for w, c in placed
             if w == week
-            for day in c.days or (_weekday(past.get((c.asset, c.code), [])),)
+            for day in c.days
+            or (_weekday(past.get((c.asset, c.code), []), spread.get(c.asset, 2)),)
         )
         for day, _, _, c in days:
             key = next_id(reader, numbers[monday], taken)
@@ -252,11 +262,12 @@ def draft(
                 "generated": True,
             }
             tasks.append(row)
+    most = cap(reader)
     over = [f"week of {d}: {m:.0f} min" for d, m in zip(mondays, load, strict=True)]
     return Draft(
         tuple(tasks),
         tuple(new),
-        tuple(text for text, m in zip(over, load, strict=True) if m > DEFAULT_CAP),
+        tuple(text for text, m in zip(over, load, strict=True) if m > most),
         replaced,
     )
 
@@ -301,15 +312,15 @@ def _numbers(reader: Reader, mondays: Sequence[date]) -> tuple[dict[date, int], 
                     "week": week,
                     "start": monday.isoformat(),
                     "cycle": (week - 1) // 4 + 1,
-                    "cap": DEFAULT_CAP,
+                    "cap": cap(reader),
                 }
             )
     return known, new
 
 
-def _weekday(days: list[date]) -> int:
+def _weekday(days: list[date], new: int) -> int:
     if not days:
-        return 2
+        return new
     counts = [min(d.weekday(), 4) for d in days]
     return max(set(counts), key=counts.count)
 

@@ -12,7 +12,9 @@ from ibifqa.adapters.layout import BY_KIND, BY_NAME, TASK_STATES
 from ibifqa.adapters.workbook import EXTRA
 from ibifqa.store.records import Reader, Record, Writer
 
-DEFAULT_CAP = 240
+CAP, DEFAULT_CAP = "weekly_minutes", 240
+"""The setting with the minutes a week may have, and its value until someone sets it."""
+
 RECORD_SHEETS = ("PSF index", "Intensity", "BPAE pairs", "Measurements", "Inspections")
 """Sheets whose rows name the task they belong to."""
 
@@ -116,17 +118,24 @@ class Week:
         return self.cap - self.planned
 
 
+def cap(reader: Reader) -> float:
+    """Return the minutes a week may have, unless the week has its own."""
+    record = reader.get("setting", CAP)
+    return float(record.data["value"]) if record else DEFAULT_CAP
+
+
 def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
 def weeks(reader: Reader) -> dict[date, Week]:
     """Return planned and actual minutes by week, from current due dates (SCH-06)."""
+    usual = cap(reader)
     caps: dict[date, float] = {}
     for record in reader.all("week"):
         if record.data.get("start"):
             start = _monday(date.fromisoformat(str(record.data["start"])[:10]))
-            caps[start] = float(record.data.get("cap") or DEFAULT_CAP)
+            caps[start] = float(record.data.get("cap") or usual)
     planned: dict[date, float] = defaultdict(float)
     actual: dict[date, float] = defaultdict(float)
     for task in reader.all("task"):
@@ -135,10 +144,7 @@ def weeks(reader: Reader) -> dict[date, Week]:
         if task.data["status"] not in {"Cancelled", "Not applicable"}:
             planned[start] += float(task.data.get("plan_min") or 0)
     every = sorted(set(caps) | set(planned) | set(actual))
-    return {
-        s: Week(s, caps.get(s, DEFAULT_CAP), planned.get(s, 0.0), actual.get(s, 0.0))
-        for s in every
-    }
+    return {s: Week(s, caps.get(s, usual), planned.get(s, 0.0), actual.get(s, 0.0)) for s in every}
 
 
 def over_cap(reader: Reader, task: Record, new_due: date) -> str | None:
@@ -146,7 +152,7 @@ def over_cap(reader: Reader, task: Record, new_due: date) -> str | None:
     start = _monday(new_due)
     if start == _monday(due(task)):
         return None
-    week = weeks(reader).get(start, Week(start, DEFAULT_CAP, 0, 0))
+    week = weeks(reader).get(start, Week(start, cap(reader), 0, 0))
     total = week.planned + float(task.data.get("plan_min") or 0)
     if total <= week.cap:
         return None

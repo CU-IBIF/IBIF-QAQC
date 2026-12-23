@@ -61,6 +61,7 @@ every requirement named here exists.
 | SRC-27 | Facility answers, 2026-12-22, third set, with the updated workbook and a list of image files | Less to record; forms only for complex tasks; order in image file names; objectives identified from photos of top face and barrel, no labels | SCH-03, SCH-04, SCH-05, COL-01, COL-05, COL-06, COL-11, COL-13, COL-15, COL-16, COL-17 |
 | SRC-28 | Facility answers, 2026-12-22, fourth set | The widgets run on a workstation away from the microscopes, so that access is not blocked; MicrotubuleWidget's SNR and SBR are used | ANA-05, ANA-08, ANA-13, NFR-14 |
 | SRC-29 | Facility answers, 2026-12-22, fourth set | The workstation reads and writes the network drive; limits are entered by users with a record of every change; the SP8 service becomes a task, and the schedule may have to be rebuilt | CTL-04, SCH-07, SCH-10, ANA-05 |
+| SRC-30 | Facility answers, 2026-12-23 | The hub is for the QA programme of any microscopy facility; dates, users, and resources are set at runtime | SCH-11 |
 
 ---
 

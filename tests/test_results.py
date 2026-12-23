@@ -20,6 +20,7 @@ import pytest
 from ibifqa.adapters import widgets
 from ibifqa.adapters.widgets import MT, PSF, BackupError, Results, read_backup, sources
 from ibifqa.adapters.workbook import EXTRA
+from ibifqa.config import EXAMPLE
 from ibifqa.photos.catalogue import Catalogue
 from ibifqa.services import collect, results
 from ibifqa.services.schedule import RuleError
@@ -33,7 +34,7 @@ DATA = SAMPLES
 BEADS = DATA / "beads_20270109T020000Z.sqlite"
 PAIRS = DATA / "pairs_20270109T020000Z.sqlite"
 ANN = Actor("Ann", "ann", "PC1")
-FORMS = collect.load_forms()
+FORMS = collect.load_forms(EXAMPLE / "forms.yaml")
 METRICS = results.load_metrics()
 Change = Callable[[Callable[[Writer], Any]], Any]
 
