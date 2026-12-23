@@ -37,6 +37,12 @@ then the barrel with its writing.
 **Results.** After the workstation has analysed the images, new results appear
 here with their task. Look through them and press **File**.
 
+Laser power measured with PowerWidget arrives the same way. The first time, the
+page asks which instrument and which laser lines its names stand for. Its values
+are marked "PowerWidget" in the Measurements sheet and have their own chart;
+what was typed on **Forms** stays apart as "Readings". Once a task has its power
+from PowerWidget, its form no longer asks for it.
+
 ## Every week: Review
 
 One page lists what needs a decision: warnings, failures, open problems,

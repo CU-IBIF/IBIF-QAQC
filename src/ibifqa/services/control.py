@@ -17,6 +17,7 @@ from typing import Any
 from ibifqa.adapters.layout import BY_KIND
 from ibifqa.adapters.workbook import EXTRA
 from ibifqa.services import signing, westgard
+from ibifqa.services.collect import from_widget
 from ibifqa.services.registers import same_instrument
 from ibifqa.services.results import SESSION, Metric, Point, Series, history
 from ibifqa.services.schedule import RuleError, report
@@ -616,6 +617,10 @@ def for_export(reader: Reader, view: Overview) -> dict[tuple[str, str], dict[str
                     if (kind, record_id) in rows or reader.get(kind, record_id):
                         row = filled.setdefault((kind, record_id), {})
                         row.setdefault(EXTRA, {})["Use"] = NOT_QUALIFIED
+            for record in reader.of("measurement", "session", session):
+                if from_widget(record):
+                    row = filled.setdefault(("measurement", record.id), {})
+                    row.setdefault(EXTRA, {})["Use"] = NOT_QUALIFIED
     for record in reader.all("bpae"):
         pair = reader.get("widget_pair", str(record.data.get("session")))
         if pair is not None and not known.get(tools.get(pair.data["enhanced"], "")):

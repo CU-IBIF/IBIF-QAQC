@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from ibifqa.services import problems, schedule, signing
-from ibifqa.services.collect import Forms, evidence, form
+from ibifqa.services.collect import Forms, evidence, form, from_widget
 from ibifqa.services.control import Alert
 from ibifqa.services.registers import attention, same_instrument
 from ibifqa.services.results import PAIR, SESSION
@@ -184,7 +184,12 @@ def summary(reader: Reader, forms: Forms, today: date) -> Summary:
     reviews = reader.all("review")
     since = max((r.data["day"] for r in reviews), default="")
     kinds = (SESSION, PAIR, "measurement", "photo", "image_file")
-    new = sum(r.at[:10] >= since for k in kinds for r in reader.all(k))
+    new = sum(
+        r.at[:10] >= since
+        for k in kinds
+        for r in reader.all(k)
+        if not (k == "measurement" and from_widget(r))  # its session counts
+    )
     late = schedule.due_list(reader, today).overdue
     recent = [
         t
@@ -246,7 +251,8 @@ def chain(reader: Reader, forms: Forms, task: Record) -> tuple[list[str], list[s
     hashes = {r.data.get("sha256") for r in files}
     for session in reader.of(SESSION, "task", task.id):
         steps.append(f"{session.data['tool']} result of {session.data['file_name']}")
-        if session.data["file_sha256"] not in hashes:
+        # PowerWidget keeps a checked copy of every file it reads.
+        if session.data["file_sha256"] not in hashes and not session.data.get("archived"):
             gaps.append(f"the image {session.data['file_name']} of a result is not filed")
     readings = reader.of("measurement", "task", task.id)
     steps += [f"{r.data['metric']} {r.data['value']} {r.data['unit']}" for r in readings]

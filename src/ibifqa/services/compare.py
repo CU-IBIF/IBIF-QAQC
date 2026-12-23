@@ -16,6 +16,7 @@ from typing import Any
 from ibifqa.adapters import workbook
 from ibifqa.adapters.layout import SHEETS
 from ibifqa.adapters.workbook import EXTRA
+from ibifqa.services.collect import from_widget
 from ibifqa.store.records import Reader
 
 Row = dict[str, Any]
@@ -143,6 +144,8 @@ def sample(
     for kind in SAMPLED:
         for record in reader.all(kind):
             data = record.data
+            if kind == "measurement" and from_widget(record):
+                continue  # drawn as a widget result
             if kind == "task" and data["status"] != "Done":
                 continue
             when = (

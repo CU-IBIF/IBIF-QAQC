@@ -488,12 +488,21 @@ def test_results_are_filed(folder: DataFolder, tmp_path: Path) -> None:
     press(app, "Save result folders")
     app = show("results.show")
     assert "sha256 file is missing" in app.error[0].value
-    press(app, "Save")  # the instrument is suggested from its name
-    assert "zeiss-lsm980 is 980" in app.success[0].value
+    # The instruments are suggested from their names, the laser lines from the widget's.
+    for instrument, asset in (("demo-sp8", "SP8"), ("lsm980", "980"), ("zeiss-lsm980", "980")):
+        press(app, "Save")
+        assert f"{instrument} is {asset}" in app.success[0].value
+        app = show("results.show")
+    press(app, "Save 4 laser line(s)")
     app = show("results.show")
+    table = next(d.value for d in app.dataframe if "result" in d.value)
+    power = table.loc[table["name"].str.startswith("cap2027"), "result"].item()
+    assert "488: 0.82 mW" in power
+    assert "639: 1.33 mW (excluded: sensor was not centred)" in power
+    assert power.endswith("not measured: 561; outside the widget's limits")
     press(app, "File 3 result(s)")
     app = show("results.show")
-    assert any("New: 1" in s.value for s in app.subheader)
+    assert any("New: 3" in s.value for s in app.subheader)
     with folder.read() as reader:
         assert len(reader.all("widget_session")) == 3
         assert len(reader.all("bpae")) == 1

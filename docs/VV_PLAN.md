@@ -59,7 +59,7 @@ widgets, so a coverage-by-requirement report comes from the test run.
 | Dataset | Content | Storage |
 |---|---|---|
 | **SYN-WB** | Generated workbooks in the v0.3 layout: valid, plus text dates, unknown codes, duplicate IDs, missing columns, changed formulas | Generated in tests |
-| **SYN-DB** | PSFWidget and MicrotubuleWidget databases and backups from their synthetic generators, including a truncated file, a wrong checksum, a newer schema, and a duplicate | Generated in tests with the pinned versions |
+| **SYN-DB** | PSFWidget, MicrotubuleWidget, and PowerWidget databases and backups from their synthetic generators, including a truncated file, a wrong checksum, a newer schema, and a duplicate | Generated in tests with the pinned versions |
 | **SYN-5Y** | Five years of tasks, results, and evidence records for load tests | Generated |
 | **SYN-FAULT** | Result series with injected shift, drift, missing data, expired meter, and changed lot | Generated |
 | **REF-WB** | The facility's live workbook | Shared storage, SHA-256 in the test record |
@@ -113,7 +113,7 @@ later than the requirement's own.
 | ANA-09 | U | Formula tables against hand calculation |
 | ANA-10, ANA-11 | I | Late PC, missing STATUS file; signed, changed, and unsigned report |
 | ANA-13 | U, I, V | Filed image waits; it leaves the list with a result of the same hash or task; other files and tests are not listed; HV-02 |
-| ANA-12 | I | PowerWidget backup from its synthetic data, when available; manual and imported values distinguishable |
+| ANA-12 | I | PowerWidget backup from its synthetic data, equal to the stored values; unmapped laser refused; session computed again; manual and imported values distinguishable |
 | CTL-01 | I, R | Chart data against the source series; visual review |
 | CTL-02 | U, I | Same series through PSFWidget and the hub gives the same mean, SD, and rule flags |
 | CTL-03, CTL-04, CTL-05 | U, I, V | 19 and 20 sessions; exclusions; approval needed; old baseline kept; HV-04 |

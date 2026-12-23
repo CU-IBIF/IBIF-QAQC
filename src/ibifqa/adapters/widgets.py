@@ -1,4 +1,4 @@
-"""Reading the backups of PSFWidget and MicrotubuleWidget (ANA-01 to ANA-03, NFR-09).
+"""Reading the backups of the widgets (ANA-01 to ANA-03, ANA-12, NFR-09).
 
 The widgets write a copy of their results database to shared storage, with its
 SHA-256 beside it. The hub copies that file, checks it, and reads the copy; the
@@ -8,6 +8,8 @@ backup itself is never opened. Values are passed on as they are stored.
 from __future__ import annotations
 
 import contextlib
+import glob
+import itertools
 import json
 import re
 import shutil
@@ -20,13 +22,13 @@ from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from ibifqa.shared.files import sha256
 
-PSF, MT = "PSFWidget", "MicrotubuleWidget"
-SUPPORTED = {PSF: 2, MT: 1}
+PSF, MT, PW = "PSFWidget", "MicrotubuleWidget", "PowerWidget"
+SUPPORTED = {PSF: 2, MT: 1, PW: 1}
 """Version of each widget's database that this program reads."""
 
 SBR = "hub_sbr_median"
@@ -73,6 +75,8 @@ class Results:
     pairs: tuple[Row, ...]
     approvals: tuple[Row, ...] = ()
     """Signatures under the widget's reports, oldest first."""
+    reports: tuple[Row, ...] = ()
+    """Reports the widget lists itself, each with its session (PowerWidget only)."""
 
 
 def sources(folders: Iterable[Path]) -> tuple[list[Source], list[str]]:
@@ -122,15 +126,11 @@ def read_backup(path: Path) -> Results:
         try:
             with _open(copy) as db:
                 tool = _tool(db, path.name)
-                sessions, pairs = (_psf(db), []) if tool == PSF else _mt(db)
-                approvals = _rows(
-                    db,
-                    "SELECT utc, user, report_name, report_sha256, decision, meaning "
-                    "FROM approvals ORDER BY id",
-                )
+                sessions, pairs, issued = _READERS[tool](db)
+                approvals = _power_approvals(db, issued) if tool == PW else _approvals(db)
         except (sqlite3.Error, ValueError, KeyError, TypeError) as exc:
             raise BackupError(f"{path.name} cannot be read: {exc}") from None
-    return Results(tool, digest, tuple(sessions), tuple(pairs), tuple(approvals))
+    return Results(tool, digest, tuple(sessions), tuple(pairs), tuple(approvals), tuple(issued))
 
 
 def read_apart(path: Path) -> Results:
@@ -162,6 +162,7 @@ def read_apart(path: Path) -> Results:
         tuple(answer["sessions"]),
         tuple(answer["pairs"]),
         tuple(answer["approvals"]),
+        tuple(answer["reports"]),
     )
 
 
@@ -187,6 +188,8 @@ def _tool(db: sqlite3.Connection, name: str) -> str:
         if application != MT.lower():
             raise BackupError(f"{name} is from {application}, which the hub does not know")
         tool = MT
+    elif "applied_by" in columns:
+        tool = PW
     version = db.execute("SELECT max(version) FROM schema_version").fetchone()[0]
     if version != SUPPORTED[tool]:
         raise BackupError(
@@ -198,6 +201,18 @@ def _tool(db: sqlite3.Connection, name: str) -> str:
 
 def _rows(db: sqlite3.Connection, query: str, *values: Any) -> list[Row]:
     return [dict(r) for r in db.execute(query, values)]
+
+
+def _approvals(db: sqlite3.Connection) -> list[Row]:
+    return _rows(
+        db,
+        "SELECT utc, user, report_name, report_sha256, decision, meaning "
+        "FROM approvals ORDER BY id",
+    )
+
+
+Found = tuple[list[Row], list[Row], list[Row]]
+"""Sessions, pairs, and the reports a widget lists itself."""
 
 
 def _common(row: Row, tool: str, mode: tuple[str | None, ...]) -> Row:
@@ -221,7 +236,7 @@ def _common(row: Row, tool: str, mode: tuple[str | None, ...]) -> Row:
     }
 
 
-def _psf(db: sqlite3.Connection) -> list[Row]:
+def _psf(db: sqlite3.Connection) -> Found:
     sessions = []
     # The newest entry decides, for a session and for each of its channels.
     excluded = {
@@ -264,10 +279,10 @@ def _psf(db: sqlite3.Connection) -> list[Row]:
                 }
             )
         sessions.append(session)
-    return sessions
+    return sessions, [], []
 
 
-def _mt(db: sqlite3.Connection) -> tuple[list[Row], list[Row]]:
+def _mt(db: sqlite3.Connection) -> Found:
     excluded = {
         (r["target"], r["target_id"]): r["reason"] if r["action"] == "exclude" else None
         for r in _rows(db, "SELECT * FROM exclusions ORDER BY id")
@@ -323,12 +338,173 @@ def _mt(db: sqlite3.Connection) -> tuple[list[Row], list[Row]]:
         }
         for row in _rows(db, "SELECT * FROM pairs ORDER BY id")
     ]
-    return sessions, pairs
+    return sessions, pairs, []
 
 
 def _values(db: sqlite3.Connection, table: str, key: str, row_id: int) -> Row:
     query = f"SELECT metric, value, ci_low, ci_high, n FROM {table} WHERE {key} = ?"
     return {r.pop("metric"): r for r in _rows(db, f"{query} ORDER BY metric", row_id)}
+
+
+def power_key(laser: str, set_point: float | None) -> str:
+    """Name a laser line at a set point; the set point is left out if nobody recorded it."""
+    return laser if set_point is None else f"{laser} at {set_point:g} %"
+
+
+def _power(db: sqlite3.Connection) -> Found:
+    """Read PowerWidget's sessions, each as last computed.
+
+    PowerWidget numbers its sessions only within one database, and computes a session
+    again when files are added. The hash of the first file names it for good.
+    """
+    excluded = {
+        (r["session_id"], r["laser"]): r["reason"]
+        for r in _rows(db, "SELECT * FROM current_exclusions")
+    }
+    sessions, uuids = [], {}
+    for row in _rows(
+        db,
+        "SELECT c.*, s.instrument FROM current_computations c "
+        "JOIN sessions s ON s.id = c.session_id ORDER BY s.id",
+    ):
+        number = row["session_id"]
+        files = _rows(
+            db,
+            "SELECT f.name, f.path, f.sha256, f.archived_path FROM source_files f "
+            "JOIN session_files s ON s.file_id = f.id WHERE s.session_id = ? ORDER BY f.id",
+            number,
+        )
+        known = {
+            r["field"]: r["value"]
+            for r in _rows(db, "SELECT * FROM current_metadata WHERE session_id = ?", number)
+        }
+        lasers = json.loads(row["lasers_json"])
+        uuids[f"{row['instrument']}/{number}"] = uuid = f"pw-{files[0]['sha256'][:32]}"
+        sessions.append(
+            {
+                "tool": PW,
+                "uuid": uuid,
+                "instrument_id": row["instrument"],
+                "objective_id": None,
+                "mode": None if row["plane"] == "unspecified" else row["plane"],
+                "acquired": row["start"],
+                "date_source": "file",
+                "recorded": row["computed_at"],
+                "computation": row["id"],
+                "host": row["host"],
+                "file_name": files[0]["name"],
+                "file_sha256": files[0]["sha256"],
+                "files": [{k: f[k] for k in ("name", "path", "sha256")} for f in files],
+                "archived": all(f["archived_path"] for f in files),
+                "selection": [],
+                "profile_sha256": row["profile_sha256"],
+                "config_sha256": row["settings_sha256"],
+                "settings": {
+                    **json.loads(row["settings_json"]),
+                    "metric_version": row["metric_version"],
+                },
+                "software": {PW: row["software_version"]},
+                "method": {k: row[f"method_{k}"] for k in ("id", "revision", "sha256", "status")},
+                "excluded": excluded.get((number, None)),
+                "lot": known.get("sensor_serial"),
+                "warnings": json.loads(row["warnings_json"]),
+                "missing": [k for k, v in lasers.items() if v["expected"] and not v["measured"]],
+                "channels": _lines(db, row["id"], number, excluded),
+            }
+        )
+    issued = [
+        {
+            "id": r["id"],
+            "uuid": uuids.get(r["subject"]) if r["kind"] == "session" else None,
+            # The path is one of the workstation's, which may be a Windows path.
+            "path": PureWindowsPath(r["path"]).as_posix(),
+            "sha256": r["sha256"],
+        }
+        for r in _rows(db, "SELECT * FROM reports ORDER BY id")
+    ]
+    return sessions, [], issued
+
+
+def _lines(
+    db: sqlite3.Connection, computation: int, session: int, excluded: dict[Any, str]
+) -> list[Row]:
+    """Return each laser at each set point; what holds for a laser as a whole has none."""
+    found: dict[tuple[str, float | None], Row] = {}
+    for r in _rows(db, "SELECT * FROM metrics WHERE computation_id = ? ORDER BY id", computation):
+        metrics = found.setdefault((r["laser"], r["set_point"]), {})
+        metrics[r["metric"]] = {"value": r["value"], "n": r["n"], "unit": r["unit"]}
+    channels: list[Row] = []
+    for (laser, set_point), metrics in found.items():
+        reason = excluded.get((session, laser))
+        used = metrics["power_mw"]["n"] if "power_mw" in metrics else 0
+        left_out = sum(metrics[k]["value"] for k in ("n_warmup", "n_below_floor") if k in metrics)
+        channels.append(
+            {
+                "index": f"{laser}@{'' if set_point is None else f'{set_point:g}'}",
+                "key": power_key(laser, set_point),
+                "laser": laser,
+                "set_point": set_point,
+                "name": None,
+                "accepted": used,
+                "candidates": used + int(left_out),
+                "spec_status": _spec(metrics, reason),
+                "warnings": [],
+                "excluded": reason,
+                "acquisition": {} if set_point is None else {"set_point_pct": set_point},
+                "metrics": metrics,
+            }
+        )
+    return channels
+
+
+def _spec(metrics: Row, excluded: str | None) -> str:
+    """Compare a power with its specified minimum, as PowerWidget's status does.
+
+    The widget works this out for its reports and does not store it.
+    """
+    if excluded is not None or "pct_of_spec" not in metrics:
+        return "NOT EVALUATED"
+    return "FAIL" if metrics["pct_of_spec"]["value"] < 100 else "PASS"
+
+
+def _power_approvals(db: sqlite3.Connection, issued: list[Row]) -> list[Row]:
+    named = {r["id"]: r for r in issued}
+    return [
+        {
+            "utc": r["signed_at"],
+            "user": r["signed_by"],
+            "report_name": named[r["report_id"]]["path"].rpartition("/")[2],
+            "report_sha256": named[r["report_id"]]["sha256"],
+            "decision": r["decision"],
+            "meaning": r["meaning"],
+            "uuid": named[r["report_id"]]["uuid"],
+        }
+        for r in _rows(db, "SELECT * FROM approvals ORDER BY id")
+    ]
+
+
+_READERS = {PSF: _psf, MT: _mt, PW: _power}
+
+
+def listed(folders: Iterable[Path], issued: Iterable[Row]) -> list[Path]:
+    """Return the files of reports a widget lists itself, in every format (ANA-11).
+
+    Two instruments may have reports of one name. The folders above a file tell
+    them apart, as far as they are the same on the workstation and on the drive.
+    """
+    places = list(folders)
+    found: set[Path] = set()
+    for report in issued:
+        *above, name = report["path"].split("/")
+        stem = name.rpartition(".")[0]
+        near: dict[int, set[Path]] = {}
+        for path in (p for f in places for p in f.rglob(f"{glob.escape(stem)}.*")):
+            if path.suffix.lower() in {".html", ".pdf"}:
+                pairs = zip(reversed(above), reversed(path.parent.parts), strict=False)
+                same = sum(1 for _ in itertools.takewhile(lambda p: p[0] == p[1], pairs))
+                near.setdefault(same, set()).add(path)
+        found |= near[max(near)] if near else set()
+    return sorted(found)
 
 
 def reports(folders: Iterable[Path], file_name: str) -> list[Path]:
@@ -362,7 +538,7 @@ def delivery(folders: Iterable[Path]) -> list[Row]:
     """Return what each automated widget last said about itself (ANA-10)."""
     found = []
     for folder in folders:
-        for pattern in ("STATUS.json", "*/STATUS.json", "*/*/STATUS.json"):
+        for pattern in ("*STATUS.json", "*/*STATUS.json", "*/*/*STATUS.json"):
             for path in sorted(folder.glob(pattern)):
                 try:
                     data = json.loads(path.read_text("utf-8"))
