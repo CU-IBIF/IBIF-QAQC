@@ -155,13 +155,16 @@ def _repeat(ctx: Context) -> None:
 
 
 def service(ctx: Context) -> None:
-    """Show when each asset is due for manufacturer service, and record visits."""
+    """Show when each asset is due for maintenance, and record maintenance and repairs."""
     st.title("Service")
     today = date.today()
     entries = [registers.service(r) for r in ctx.reader.all("service")]
     _add_service(ctx, {e.record.data["asset"] for e in entries}, today)
+    _add_repair(ctx, today)
     if not entries:
-        st.info("There are no entries yet.")
+        st.info("No instrument is on the service register yet.")
+        _visits(ctx)
+        _log(ctx)
         return
     order = ("Overdue", "Due soon", "Booked", "OK", "Unknown")
     entries.sort(key=lambda s: (order.index(s.state(today)), s.due or date.max))
@@ -183,8 +186,14 @@ def service(ctx: Context) -> None:
         ),
         hide_index=True,
     )
-    _visits(ctx)
     st.caption("≈ is worked out from the month reported in the workbook, not from a visit.")
+    _maintenance(ctx, entries, today)
+    _visits(ctx)
+    _log(ctx)
+
+
+def _maintenance(ctx: Context, entries: list[registers.Service], today: date) -> None:
+    """Book or record the maintenance of one asset, or change how often it is due."""
     names = {s.record.id: f"{s.record.id} · {s.record.data.get('equipment')}" for s in entries}
     chosen = st.selectbox("Asset", list(names), format_func=names.__getitem__)
     entry = next(s for s in entries if s.record.id == chosen)
@@ -209,12 +218,13 @@ def service(ctx: Context) -> None:
         _button(ctx, "Book", chosen, book)
     with happened:
         visit = st.date_input("Visit took place on", today, max_value=today, key=f"visit.{chosen}")
+        vendor = st.text_input("Vendor or engineer (optional)", key=f"vendor.{chosen}")
         report = st.text_input("Link to the report (optional)", key=f"report.{chosen}")
         _button(
             ctx,
             "Record visit",
             chosen,
-            lambda w: visits.record_visit(w, entry.record, visit, report, today),
+            lambda w: visits.record_visit(w, entry.record, visit, report, today, vendor),
         )
     with how_often:
         months = st.number_input(
@@ -249,6 +259,75 @@ def _add_service(ctx: Context, listed: set[str], today: date) -> None:
             st.rerun()
 
 
+def _add_repair(ctx: Context, today: date) -> None:
+    """Record a visit that was not planned maintenance."""
+    names = {
+        a.id: f"{a.id} · {a.data.get('name') or a.id}"
+        for a in ctx.reader.all("asset")
+        if not a.data.get("merged_into")
+    }
+    if not names:
+        return
+    with st.expander("Record a repair visit"):
+        st.caption("The date of the next maintenance stays as it is.")
+        count = len(ctx.reader.all(visits.VISIT))  # empties the fields after saving
+        left, right = st.columns(2)
+        asset = str(
+            left.selectbox(
+                "Instrument", list(names), format_func=names.__getitem__, key="repair.asset"
+            )
+        )
+        day = right.date_input("Repaired on", today, max_value=today, key="repair.day")
+        why = left.text_input("What the repair was for", key=f"repair.why.{count}")
+        vendor = right.text_input("Vendor or engineer (optional)", key=f"repair.vendor.{count}")
+        report = left.text_input("Link to the report (optional)", key=f"repair.report.{count}")
+        same = registers.same_instrument(ctx.reader, asset)
+        found = {
+            p.id: f"{p.id} · {p.data.get('trigger') or 'no description'}"
+            for p in ctx.reader.all("deviation")[::-1]
+            if p.data.get("asset") in same
+        }
+        problem = right.selectbox(
+            "Problem it was for (optional)",
+            [None, *found],
+            format_func=lambda p: found[p] if p else "None",
+            key=f"repair.problem.{asset}.{count}",
+        )
+        if st.button("Record repair", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+            f"repair of {asset}",
+            lambda w: visits.record_repair(
+                w, asset, day, why, today, vendor=vendor, report=report, problem=problem
+            ),
+            f"The repair of {asset} was recorded.",
+        ):
+            st.rerun()
+
+
+def _log(ctx: Context) -> None:
+    """List every visit, maintenance and repairs together."""
+    found = visits.log(ctx.reader)
+    if not found:
+        return
+    st.subheader("All visits")
+    named = sorted({v.data["asset"] for v in found})
+    chosen = st.selectbox("Show", [None, *named], format_func=lambda a: a or "All instruments")
+    rows = [
+        {
+            "Day": date.fromisoformat(v.data["day"]),
+            "Instrument": v.data["asset"],
+            "Kind": visits.kind(v),
+            "Vendor": v.data.get("vendor"),
+            "For": v.data.get("why"),
+            "Changed": v.data["changes"],
+            "Report": v.data["report"],
+            "Problem": v.data.get("problem"),
+            "Released": v.data["released"],
+        }
+        for v in visits.log(ctx.reader, chosen)
+    ]
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+
 def _visits(ctx: Context) -> None:
     """Show visits that are not finished, with what each still lacks."""
     waiting = visits.open_visits(ctx.reader)
@@ -264,12 +343,18 @@ def _visit(ctx: Context, record: Record) -> None:
     day = date.fromisoformat(data["day"])
     before, after = visits.evidence(ctx.reader, record)
     with st.container(border=True):
-        st.write(f"**{data['asset']}**, visit of {day}")
+        about = [f"**{data['asset']}**, visit of {day}", visits.kind(record)]
+        about += [str(data[k]) for k in ("problem",) if data.get(k)]
+        st.write(" · ".join(about))
         st.caption(
             f"Checks before: {', '.join(before) or 'none'} · after: {', '.join(after) or 'none'}"
         )
         left, right = st.columns(2)
         texts: dict[str, str | None] = {
+            "vendor": left.text_input(
+                "Vendor or engineer", data.get("vendor") or "", key=f"ven.{key}"
+            ),
+            "why": right.text_input("What it was for", data.get("why") or "", key=f"why.{key}"),
             "changes": left.text_input(
                 "What was changed", data["changes"] or "", key=f"changes.{key}"
             ),

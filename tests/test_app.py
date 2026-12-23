@@ -453,6 +453,23 @@ def test_service_and_registers(folder: DataFolder) -> None:
     assert any("same instrument" in c.value for c in show("registers.show").caption)
 
 
+@pytest.mark.req("SVC-06")
+def test_a_repair_is_recorded_without_a_service_register(folder: DataFolder) -> None:
+    session = Session(folder.home)
+    folder.change(session, ANN, "x", lambda w: w.put("asset", "LS1", {"name": "Sheet"}, base=0))
+    session.stop()
+    app = show("registers.service")
+    next(t for t in app.text_input if t.label == "What the repair was for").input("pump").run()
+    next(t for t in app.text_input if (t.key or "").startswith("repair.vendor")).input(
+        "Acme"
+    ).run()
+    press(app, "Record repair")
+    app = show("registers.service")
+    (row,) = app.dataframe[0].value.to_dict("records")
+    assert (row["Kind"], row["Vendor"], row["For"]) == ("Repair", "Acme", "pump")
+    assert any("Not released" in s.value for s in app.subheader)
+
+
 @pytest.mark.req("SHR-10")
 def test_settings_ask_for_the_password(folder: DataFolder) -> None:
     session = Session(folder.home)

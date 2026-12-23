@@ -1,4 +1,4 @@
-"""Manufacturer visits: what belongs to each, and its release (SVC-03 to SVC-05, SCH-09)."""
+"""Vendor visits: what belongs to each, and its release (SVC-03 to SVC-06, SCH-09)."""
 
 from __future__ import annotations
 
@@ -17,32 +17,87 @@ NEAR = timedelta(days=45)
 """Checks this close to a visit belong to it."""
 
 EFFECTS = ("No effect on results", "Bridged to the old baseline", "New baseline needed")
-FIELDS = ("report", "changes", "effect", "criterion")
+FIELDS = ("vendor", "why", "report", "changes", "effect", "criterion")
+
+PM, REPAIR = "Manufacturer PM", "Repair"
 
 
-def record_visit(writer: Writer, service: Record, day: date, report: str, today: date) -> Record:
-    """Record that a visit took place; its evidence is collected from the tasks around it."""
+def kind(visit: Record) -> str:
+    """Return whether a visit was planned maintenance or a repair."""
+    return str(visit.data.get("kind") or PM)  # older visits are all maintenance
+
+
+def record_visit(
+    writer: Writer, service: Record, day: date, report: str, today: date, vendor: str = ""
+) -> Record:
+    """Record that maintenance took place; its evidence is collected from the tasks around it."""
     visited(writer, service, day, report, today)
-    same = same_instrument(writer, service.id)
-    for task in writer.all("task"):
-        if task.data.get("reminder") == "visit" and task.data["asset"] in same and is_open(task):
-            finish(writer, task, today, note=f"visit of {day} recorded")
-    key = f"{service.id}-{day.isoformat()}"
+    _end_reminders(writer, service.id, day, today, repair=False)
+    return _put(writer, PM, service.id, day, vendor=vendor, report=report)
+
+
+def record_repair(
+    writer: Writer,
+    asset: str,
+    day: date,
+    why: str,
+    today: date,
+    *,
+    vendor: str = "",
+    report: str = "",
+    problem: str | None = None,
+) -> Record:
+    """Record a repair visit (SVC-06). The next maintenance stays due when it was."""
+    if writer.get("asset", asset) is None:
+        raise RuleError("Choose a registered instrument.")
+    if day > today:
+        raise RuleError("The visit has not taken place yet.")
+    if not why.strip():
+        raise RuleError("Say what the repair was for.")
+    if problem is not None and writer.get("deviation", problem) is None:
+        raise RuleError(f"There is no problem {problem}.")
+    _end_reminders(writer, asset, day, today, repair=True)
+    texts = {"why": why, "vendor": vendor, "report": report}
+    return _put(writer, REPAIR, asset, day, problem=problem, **texts)
+
+
+def _put(writer: Writer, what: str, asset: str, day: date, **texts: str | None) -> Record:
+    key = first = f"{asset}-{day.isoformat()}" + ("-R" if what == REPAIR else "")
+    number = 2
+    while what == REPAIR and writer.get(VISIT, key) is not None:
+        key, number = f"{first}{number}", number + 1
     data: dict[str, Any] = {
-        "asset": service.id,
+        "kind": what,
+        "asset": asset,
         "day": day.isoformat(),
-        "report": report.strip() or None,
-        "changes": None,
-        "effect": None,
-        "criterion": None,
+        **dict.fromkeys(FIELDS),
+        "problem": None,
         "released": None,
+        **{k: (v or "").strip() or None for k, v in texts.items()},
     }
     return writer.put(VISIT, key, data, base=0)
 
 
+def _end_reminders(writer: Writer, asset: str, day: date, today: date, *, repair: bool) -> None:
+    same = same_instrument(writer, asset)
+    for task in writer.all("task"):
+        if task.data.get("reminder") != "visit" or task.data["asset"] not in same:
+            continue
+        origin = writer.get("task", str(task.data.get("reminder_of")))
+        # A repair does not stand in for maintenance that was done but never recorded.
+        if is_open(task) and (not repair or (origin is not None and _by_hand(origin, day))):
+            finish(writer, task, today, note=f"visit of {day} recorded")
+
+
+def _by_hand(task: Record, day: date) -> bool:
+    """Say whether a repair on a day can be what a finished service task was about."""
+    done = date.fromisoformat(str(task.data["completed"])[:10])
+    return bool(task.data.get("by_hand")) and abs(done - day) <= timedelta(days=7)
+
+
 def unrecorded(reader: Reader) -> list[Record]:
     """Return finished service tasks whose visit nobody has recorded."""
-    known = [(v.data["asset"], _day(v)) for v in reader.all(VISIT)]
+    known = reader.all(VISIT)
     entries = {r.id for r in reader.all("service")}
     reminded = {t.data.get("reminder_of") for t in reader.all("task")}
     found = []
@@ -53,7 +108,13 @@ def unrecorded(reader: Reader) -> list[Record]:
         if task.data["status"] != "Done" or not done:
             continue
         same = same_instrument(reader, task.data["asset"])
-        near = any(a in same and abs(d - date.fromisoformat(done)) <= NEAR for a, d in known)
+        near = any(
+            _by_hand(task, _day(v))
+            if kind(v) == REPAIR
+            else abs(_day(v) - date.fromisoformat(done)) <= NEAR
+            for v in known
+            if v.data["asset"] in same
+        )
         if same & entries and not near and task.id not in reminded:
             found.append(task)
     return found
@@ -113,8 +174,10 @@ def missing(reader: Reader, visit: Record) -> list[str]:
     """Return what a visit still lacks before it can be released (SVC-03)."""
     before, after = evidence(reader, visit)
     data = visit.data
+    # A repair is not foreseen, so there may be no check from before it.
+    first = {} if kind(visit) == REPAIR else {"a check before": before}
     parts = {
-        "a check before": before,
+        **first,
         "the engineer's report": data["report"],
         "what was changed": data["changes"],
         "a check after": after,
@@ -134,7 +197,7 @@ def release(writer: Writer, visit: Record, passphrase: str, *, own: bool = False
     changes = {"released": date.today().isoformat(), "before": before, "after": after}
     signed = signing.sign(writer, visit, changes, "released after service", passphrase, own=own)
     entry = writer.get("service", visit.data["asset"])
-    if entry is not None:
+    if entry is not None and kind(visit) == PM:  # the register is about maintenance
         data = {
             **entry.data,
             "pre": "; ".join(before),
@@ -143,6 +206,13 @@ def release(writer: Writer, visit: Record, passphrase: str, *, own: bool = False
         }
         writer.put("service", entry.id, data, base=entry.revision, reason=f"{visit.id} released")
     return signed
+
+
+def log(reader: Reader, asset: str | None = None) -> list[Record]:
+    """Return every visit, or those of one instrument, newest first (SVC-06)."""
+    same = same_instrument(reader, asset) if asset else None
+    found = [v for v in reader.all(VISIT) if same is None or v.data["asset"] in same]
+    return sorted(found, key=lambda v: (v.data["day"], v.id), reverse=True)
 
 
 def open_visits(reader: Reader) -> list[Record]:

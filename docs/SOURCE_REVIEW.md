@@ -41,7 +41,7 @@ every requirement named here exists.
 | SRC-07 | Protocol §6 Deviation and release | Confirm, repeat with reason, restrict, correct, requalify, release with a named reviewer | DEV-01, DEV-02, DEV-03, DEV-04, DEV-05 |
 | SRC-08 | Protocol §7 Workbook use | Completion, minutes, and evidence per task | SCH-04, COL-06, REP-01 |
 | SRC-09 | Protocol §8 Immediate decisions | Confirm assets, lots, presets, calibration, retention, software commit | AST-01, AST-03, AST-04, NFR-08 |
-| SRC-10 | Protocol §9 Service | Due dates, before and after evidence, engineer report; no automatic reset or release | SVC-01, SVC-02, SVC-03, SVC-04, SVC-05, SCH-09 |
+| SRC-10 | Protocol §9 Service | Due dates, before and after evidence, engineer report; no automatic reset or release | SVC-01, SVC-02, SVC-03, SVC-04, SVC-05, SVC-06, SCH-09 |
 | SRC-11 | Workbook: Instruments, Materials | Assets, tiers, hours; reference materials | AST-01, AST-04, AST-06 |
 | SRC-12 | Workbook: QA matrix | 12 test codes with cadence, output, controls, intervention | SCH-03, SCH-07, COL-01 |
 | SRC-13 | Workbook: Schedule, Weekly budget | 337 tasks; planned, actual, and reserve minutes | SCH-01, SCH-02, SCH-05, SCH-06, REP-07 |

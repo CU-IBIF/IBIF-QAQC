@@ -11,7 +11,7 @@ from ibifqa.app.context import PROBLEMS, Context
 from ibifqa.reports import content, issue
 from ibifqa.reports.content import KINDS, Report
 from ibifqa.reports.render import to_html, to_pdf
-from ibifqa.services import planning
+from ibifqa.services import planning, visits
 from ibifqa.store.records import Record
 
 CHOICES = ("WEEK", "MONTH", "INSTRUMENT", "VISIT")
@@ -53,11 +53,11 @@ def _choose(ctx: Context) -> tuple[str, list[str]] | None:
             st.error("The first day is after the last.")
             return None
         return kind, [asset, str(start), str(end)]
-    visits = ctx.reader.all("visit")
-    if not visits:
+    found = visits.log(ctx.reader)
+    if not found:
         st.info("No visit is recorded yet. Record it on the **Service** page.")
         return None
-    names = {v.id: f"{v.data['asset']}, {v.data['day']}" for v in reversed(visits)}
+    names = {v.id: f"{v.data['asset']}, {v.data['day']}, {visits.kind(v)}" for v in found}
     return kind, [str(middle.selectbox("Visit", list(names), format_func=names.__getitem__))]
 
 
