@@ -1,0 +1,72 @@
+# EXAMPLE: the IBIF programme. Used for a schedule imported from its workbook, or when
+# chosen on the Setup page. Other facilities start from ../*.yaml.
+#
+# What each kind of task asks for: DRAFT, to be confirmed by the facility.
+#
+# Most tasks need no form. They are finished on the Today page with an outcome
+# and, if there is something to say, a note.
+#
+# evidence: true   an image file, a photo, a reading, or a note must exist
+#                  before the task can be marked as done.
+# photos:          what the photo inbox expects for this task. "objectives"
+#                  stands for the instrument's objectives; other entries are
+#                  inspection points (inspection_points.yaml).
+# readings:        the form: name: unit. Any of them may stay empty.
+# lines:           readings with one row per laser line; the lines used last
+#                  time are filled in.
+# checks:          things looked at, with a short answer.
+#
+# references: which entry of the Materials register each reading is made with, so
+#   that nobody has to type it. A reading made with an expired or pending one is
+#   marked. The widgets are listed with the slide their images are made of.
+#
+# "PRE MAITAI" is used for PRE tasks of the MAITAI; "PRE" for all others.
+#
+# plausible: values outside these are typing or unit errors and need a comment.
+#   They are NOT acceptance limits; those are set on the Registers page.
+
+forms:
+  ENV: {photos: [FAC-N2, FAC-CO2, FAC-DESICCANT, FAC-SUPPLIES]}
+  OBJ: {photos: [objectives]}
+  REVIEW: {}
+  VALID: {evidence: true}
+  FAST: {evidence: true, photos: [objectives]}
+  PSF: {evidence: true, photos: [objectives]}
+  PAIR: {evidence: true}
+  MONTH:
+    evidence: true
+    photos: [objectives]
+    lines: {Laser power: mW}
+    readings: {Grid scale error X: "%", Grid scale error Y: "%", Position repeatability: µm}
+  SUP:
+    evidence: true
+    photos: [980-CO2, 980-COOLING]
+    readings: {Temperature readback: °C, CO2 readback: "%"}
+    checks: [Coolant level, Chiller and compressor]
+  CO2:
+    evidence: true
+    photos: [980-CO2]
+    readings: {CO2 setpoint: "%", CO2 readback: "%", CO2 independent reference: "%", Temperature readback: °C}
+  MFG: {evidence: true}
+  PRE: {evidence: true}
+  POST: {evidence: true}
+  PRE MAITAI: &laser
+    evidence: true
+    readings: {Chiller temperature: °C, Humidity: "%", Green power: as shown}
+    checks: [Chiller level]
+  POST MAITAI: *laser
+
+references:
+  Laser power: PWR-01
+  Grid scale error X: GRID-01
+  Grid scale error Y: GRID-01
+  CO2 independent reference: CO2-REF
+  CO2 as-found error: CO2-REF
+  PSFWidget: PSF-01
+  MicrotubuleWidget: BPAE-01
+
+plausible:
+  "%": [-100, 100]
+  °C: [0, 60]
+  mW: [0, 5000]
+  µm: [-10000, 10000]

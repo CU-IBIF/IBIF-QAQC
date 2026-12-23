@@ -77,7 +77,10 @@ def today(ctx: Context) -> None:
     now = date.today()
     every = ctx.reader.all("task")
     if not every:
-        st.info("There are no tasks yet. Import the workbook on the **Data** page.")
+        st.info(
+            "There are no tasks yet. Describe your programme on the **Setup** page, "
+            "or import a workbook on the **Data** page."
+        )
         return
     left, right = st.columns(2)
     assets = left.multiselect("Asset", sorted({t.data["asset"] for t in every}))
@@ -1061,8 +1064,8 @@ def _roles(ctx: Context) -> None:
     listed = {str(p.data["name"]): p for p in ctx.reader.all("person")}
     with st.expander("Change a role"):
         st.caption(
-            "An **Approver** signs baselines, limits, qualifications, and releases: the manager, "
-            "and the director when the manager is away. Once there is one, only approvers can "
+            "An **Approver** signs schedules, baselines, limits, qualifications, and releases, "
+            "for example the manager and a deputy. Once there is one, only approvers can "
             "change roles."
         )
         person = listed[str(st.selectbox("Person", list(listed)))]

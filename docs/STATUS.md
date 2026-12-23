@@ -42,6 +42,7 @@ made-up data, not validated.
 | From a task to its files, results, decisions, problems, and release, with the gaps | REC-05 |
 | Service visits: checks before and after found by themselves, results side by side, signed release; the checks move with a new date | SVC-03 to SVC-05, SCH-09 |
 | Cadence coverage and changes; the schedule continued, or rebuilt around what is done | SCH-07, SCH-08 |
+| Setup of any facility without a workbook: instruments, tests, photo points, references, weekly minutes; dates follow from the first Monday chosen | SCH-11 |
 | Tasks added by hand; a done service without a recorded visit is pointed out and can become a task | SCH-10 |
 | Limits entered and changed by users, in force once signed, with every change listed | CTL-04 |
 | Register of studies | STU-01 |
@@ -85,7 +86,7 @@ were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
 - A photo of the top face and one of the barrel of each objective, added on the
   Objectives page. This also shows how well real engravings are read: so far
   only drawn ones were tested.
-- A look at `src/ibifqa/config/forms.yaml`: which tasks need readings, and which.
+- A look at **Setup** > **Tests**: which tests need readings, and which.
 - The analysis workstation set up as in [WORKSTATION.md](WORKSTATION.md), and how
   images get from each microscope to the network drive (plan question 6).
 - The names of the approvers, on the Settings page.
@@ -136,7 +137,11 @@ were ready within 2.4 s (wanted: 3 s) and 95% of saves within 2.7 s (wanted:
 - The Windows package is not signed, so Windows may warn about it.
 - The self-test cannot show how two computers share a drive; `ibifqa race` does.
 - Microscope images are checked but not copied into snapshots.
-- What only the hub knows (primary objective, merged entries, service interval,
+- Three test codes have a fixed meaning: REVIEW is finished by the weekly review, and
+  MFG, PRE, and POST belong to service visits. A form for one test on one
+  instrument, and plausible ranges of units, are still set in a file
+  (`config/forms.yaml` in the data folder).
+- What only the hub knows (tests, photo points, primary objective, merged entries, service interval,
   agreed date) is not in the exported workbook.
 - The Settings password prevents mistakes, not intent: whoever can write to the
   data folder can get around it.

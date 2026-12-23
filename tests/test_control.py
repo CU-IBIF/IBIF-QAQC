@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from ibifqa.adapters.workbook import EXTRA
+from ibifqa.config import EXAMPLE
 from ibifqa.services import (
     collect,
     control,
@@ -40,7 +41,7 @@ MAX, DEE, OLA = Actor("Max", "max", "PC1"), Actor("Dee", "dee", "PC2"), Actor("O
 WORD = "correct horse"
 START = date(2027, 1, 4)
 METRICS = results.load_metrics()
-FORMS = collect.load_forms()
+FORMS = collect.load_forms(EXAMPLE / "forms.yaml")
 CO2 = "CO2 as-found error"
 
 

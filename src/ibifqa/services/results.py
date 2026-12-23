@@ -10,16 +10,17 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from importlib.resources import files
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import yaml
 
+from ibifqa import config
 from ibifqa.adapters.layout import BY_KIND
 from ibifqa.adapters.widgets import MT, PSF, PW, SBR, Results, Source, power_key
 from ibifqa.adapters.workbook import EXTRA
 from ibifqa.photos.catalogue import FACILITY, Catalogue
+from ibifqa.services import programme
 from ibifqa.services.collect import POWER, SOURCE, Forms, from_widget
 from ibifqa.services.imagefiles import task_in_name
 from ibifqa.services.registers import material_problem, same_instrument
@@ -29,12 +30,8 @@ from ibifqa.store.records import Reader, Record, Writer
 SESSION, PAIR, INSTRUMENT = "widget_session", "widget_pair", "widget_instrument"
 LASER = "widget_laser"
 FOLDERS = "result_folders"
-CODES = {
-    PSF: ("FAST", "PSF", "PRE", "POST", "VALID"),
-    MT: ("PAIR", "PRE", "POST", "VALID"),
-    PW: ("MONTH", "PRE", "POST", "VALID"),
-}
-"""Tests whose tasks a widget's results can belong to."""
+ANY_TOOL = frozenset({"PRE", "POST", "VALID"})
+"""Tasks that results of every widget can belong to, besides the widget's own tests."""
 
 NEAR_DAYS = 7
 SAME_LINE_NM = 5
@@ -64,7 +61,7 @@ class Metric:
 
 def load_metrics(path: Path | None = None) -> dict[str, Metric]:
     """Read the metric definitions."""
-    source = files("ibifqa") / "config" / "metrics.yaml" if path is None else path
+    source = path or config.path("metrics.yaml")
     try:
         entries = yaml.safe_load(source.read_text("utf-8"))["metrics"]
         return {
@@ -234,11 +231,12 @@ def _match(reader: Reader, session: Row, tasks: dict[str, Record], by_hash: dict
             return New(session, asset, None, False, f"{why} is {named}, but that is for {other}")
         return New(session, asset, named, True, why)
     day = taken(session)
+    codes = programme.tool_codes(reader, session["tool"]) | ANY_TOOL
     near = [
         (abs((due(t) - day).days), t.id)
         for t in tasks.values()
         if t.data["asset"] in same
-        and t.data["code"] in CODES[session["tool"]]
+        and t.data["code"] in codes
         and abs((due(t) - day).days) <= NEAR_DAYS
         and (is_open(t) or t.data.get("completed"))
     ]
@@ -289,6 +287,7 @@ def waiting(reader: Reader, backups: Sequence[Results]) -> list[Waiting]:
     """
     done = {r.data["task"] for r in reader.all(SESSION)}
     hashes = {s["file_sha256"] for b in backups for s in b.sessions}
+    codes = programme.tool_codes(reader, PSF) | programme.tool_codes(reader, MT)
     files: dict[str, list[Record]] = defaultdict(list)
     for file in reader.all("image_file"):
         if str(file.data["path"]).lower().endswith(IMAGES):
@@ -296,7 +295,7 @@ def waiting(reader: Reader, backups: Sequence[Results]) -> list[Waiting]:
     found = []
     for task_id, mine in files.items():
         task = reader.get("task", task_id)
-        if task is None or task_id in done or task.data["code"] not in ("FAST", "PSF", "PAIR"):
+        if task is None or task_id in done or task.data["code"] not in codes:
             continue
         if any(f.data["sha256"] in hashes for f in mine):
             continue  # analysed; it is among the new results

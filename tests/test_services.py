@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from ibifqa.cli import main
+from ibifqa.config import EXAMPLE
 from ibifqa.photos.catalogue import Catalogue, load_catalogue
 from ibifqa.photos.identify import suggest
 from ibifqa.photos.inbox import Photo, read_photo
@@ -24,7 +25,7 @@ from ibifqa.shared.locks import Session
 from ibifqa.store.records import Reader, Record, Writer
 
 ANN = Actor("Ann", "ann", "PC1")
-FORMS = collect.load_forms()
+FORMS = collect.load_forms(EXAMPLE / "forms.yaml")
 DAY = date(2027, 1, 5)  # a Tuesday
 Change = Callable[[Callable[[Writer], Any]], Any]
 
@@ -375,7 +376,7 @@ def test_objectives_are_listed_from_photos(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    shipped = load_catalogue()
+    shipped = load_catalogue(EXAMPLE / "inspection_points.yaml")
 
     def shot(name: str, seed: int, *texts: str) -> Photo:
         path = tmp_path / name

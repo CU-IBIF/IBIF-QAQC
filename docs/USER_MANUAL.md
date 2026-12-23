@@ -62,6 +62,22 @@ a reason, or **Open a problem**. **Review done** finishes the week's review task
 
 ## Now and then
 
+**Setup.** What the QA programme of your facility consists of. A new data folder
+names no instruments; it starts with a few usual tests.
+
+- **Instruments**: each with a short ID and a tier, A (used most) to D.
+- **Tests**: how many weeks between two tests for each tier, minutes, weekdays, what
+  is read or looked at, and which widget analyses the images. Add your own, or
+  delete a row to stop one.
+- **Photo points**: what inspection photos show, besides objectives.
+- **Weekly minutes and start**: the staff time of a week, and whether tests start
+  from a general programme or from the IBIF example. A schedule imported
+  from the IBIF workbook uses the example by itself.
+
+People and approvers are on **Settings**; references and meters, with what each is
+**Used for**, on **Registers**. Then make the schedule on **Schedule** from any Monday.
+Every change asks for a reason and stays on record.
+
 **Problems.** Say what was done, plan a repeat if needed, and close it. An
 instrument on hold is released only by an approver.
 
@@ -87,12 +103,17 @@ approver. A new one never changes the old one.
 **Schedule.**
 
 - **Add a task** for anything that is not planned.
-- **Change how often tests are done**: weeks and minutes for each instrument and
+- **Time and frequency of each test**: weeks and minutes for each instrument and
   test. Add or delete rows.
 - **Continue or rebuild the schedule**: continue after the last task, or replace
   the open tasks from a Monday on. You see the new schedule first. What is done,
   repeats, service, validation, and tasks you added stay. Replaced tasks are marked as
   cancelled, never deleted. An approver signs.
+- **Most minutes in a week** and **Leave out**: change them while you look at the new
+  schedule, until it fits your staff time. Both are kept when an approver signs. An
+  instrument left out gets no tests until a schedule includes it again.
+- **Even out the weeks**: if weeks are above the cap because many tests are due at
+  once, the first of each may come late, once and by less than one interval.
 
 **Reports.** Choose one and press **Show**. **Issue** stores it as HTML and PDF
 for good. Issuing it again makes a new revision that names the one it replaces.

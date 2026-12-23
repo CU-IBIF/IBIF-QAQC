@@ -6,12 +6,12 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from ibifqa import config
 from ibifqa.adapters.layout import BY_KIND
 from ibifqa.adapters.workbook import EXTRA, convert
 from ibifqa.photos.catalogue import Catalogue
@@ -37,7 +37,7 @@ class Forms:
 
 def load_forms(path: Path | None = None) -> Forms:
     """Read the forms file of the data folder, or the draft that comes with the program."""
-    source = files("ibifqa") / "config" / "forms.yaml" if path is None else path
+    source = path or config.path("forms.yaml")
     try:
         data = yaml.safe_load(source.read_text("utf-8"))
         limits = {str(u): (float(v[0]), float(v[1])) for u, v in data["plausible"].items()}
@@ -175,13 +175,14 @@ def _measurement_problems(row: Row, forms: Forms, name: str) -> list[str]:
 def co2_error(rows: Sequence[Row]) -> float | None:
     """Return readback minus independent reference, in percentage points (COL-08)."""
     values = {r.get("metric"): r.get("value") for r in rows}
-    readback, reference = values.get("CO2 readback"), values.get("CO2 independent reference")
+    readback, reference = values.get("CO2 readback"), values.get(CO2_REFERENCE)
     if readback is None or reference is None:
         return None
     return round(float(readback) - float(reference), 6)
 
 
 CO2_ERROR = "CO2 as-found error"
+CO2_REFERENCE = "CO2 independent reference"
 POWER = "Laser power"
 """What the forms and the Measurements sheet call it."""
 SOURCE = "Source"
@@ -248,7 +249,7 @@ def _name_reference(writer: Writer, data: Row, forms: Forms) -> None:
 
 
 def _shared_fields(rows: Sequence[Row]) -> Row:
-    row = next(r for r in rows if r.get("metric") == "CO2 independent reference")
+    row = next(r for r in rows if r.get("metric") == CO2_REFERENCE)
     return {k: row[k] for k in ("date", "session", "meter", "calibration_due") if k in row}
 
 

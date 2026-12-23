@@ -159,8 +159,9 @@ def service(ctx: Context) -> None:
     st.title("Service")
     today = date.today()
     entries = [registers.service(r) for r in ctx.reader.all("service")]
+    _add_service(ctx, {e.record.data["asset"] for e in entries}, today)
     if not entries:
-        st.info("There are no entries yet. Import the workbook on the **Data** page.")
+        st.info("There are no entries yet.")
         return
     order = ("Overdue", "Due soon", "Booked", "OK", "Unknown")
     entries.sort(key=lambda s: (order.index(s.state(today)), s.due or date.max))
@@ -225,6 +226,27 @@ def service(ctx: Context) -> None:
             chosen,
             lambda w: registers.set_interval(w, entry.record, int(months)),
         )
+
+
+def _add_service(ctx: Context, listed: set[str], today: date) -> None:
+    free = {
+        a.id: str(a.data.get("name") or a.id)
+        for a in ctx.reader.all("asset")
+        if a.id not in listed and not a.data.get("merged_into")
+    }
+    if not free:
+        return
+    with st.expander("Add an instrument to the service register", expanded=not listed):
+        left, middle, right = st.columns(3)
+        asset = str(left.selectbox("Instrument", list(free), format_func=free.__getitem__))
+        months = int(middle.number_input("Months between services", 1, 120, 12, key="new.every"))
+        last = right.date_input("Last service, if known", None, max_value=today)
+        if st.button("Add to the register", disabled=ctx.blocked, help=ctx.why) and ctx.save(
+            f"service of {asset}",
+            lambda w: registers.add_service(w, asset, free[asset], months, last, today),
+            f"{asset} was added.",
+        ):
+            st.rerun()
 
 
 def _visits(ctx: Context) -> None:
@@ -323,19 +345,22 @@ def show(ctx: Context) -> None:
             ),
             "protocol": st.column_config.TextColumn("Protocol version"),
         }
-        _table(ctx, "study", ctx.reader.all("study"), keys, extra)
+        table(ctx, "study", ctx.reader.all("study"), keys, extra)
     with assets:
-        _assets(ctx)
+        instruments(ctx)
     with materials:
         st.caption(
             "Readings made with an entry that is not **Active**, or is past its due date, are "
-            "marked. Which reading uses which entry is set in the forms file."
+            "marked. **Used for** names the readings made with an entry, as they are called on "
+            "the Setup page, separated by semicolons, or the widget whose slide it is."
         )
+        used = {"used_for": st.column_config.TextColumn("Used for")}
         keys = ["id", "type", "vendor", "lot", "due", "status", "location", "notes"]
-        _table(ctx, "material", ctx.reader.all("material"), keys, {})
+        table(ctx, "material", ctx.reader.all("material"), keys, used)
 
 
-def _assets(ctx: Context) -> None:
+def instruments(ctx: Context) -> None:
+    """Show and change the register of instruments."""
     records = ctx.reader.all("asset")
     missing = registers.unlisted(ctx.reader)
     if missing:
@@ -360,9 +385,13 @@ def _assets(ctx: Context) -> None:
         ),
         "primary_channel": st.column_config.TextColumn("Channel for it"),
         "modes": st.column_config.TextColumn("Modes"),
+        "words": st.column_config.TextColumn(
+            "Words in file names",
+            help="Other names people use for it in the names of images and photos.",
+        ),
         "provisional": st.column_config.CheckboxColumn("Provisional"),
     }
-    _table(ctx, "asset", records, ["id", "name", "tier", "focus"], extra)
+    table(ctx, "asset", records, ["id", "name", "tier", "focus"], extra)
     merged = [r for r in records if r.data.get("merged_into")]
     for record in merged:
         st.caption(f"{record.id} is the same instrument as {record.data['merged_into']}.")
@@ -392,7 +421,7 @@ def _assets(ctx: Context) -> None:
             st.rerun()
 
 
-def _table(
+def table(
     ctx: Context, kind: str, records: list[Record], keys: list[str], extra: dict[str, Any]
 ) -> None:
     """Show a register as a table to change in place, with one reason for all changes."""

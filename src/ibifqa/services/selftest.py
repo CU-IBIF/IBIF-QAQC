@@ -291,10 +291,12 @@ def _rules() -> str:
 
 def _photo() -> str:
     from ibifqa.photos import synthetic
-    from ibifqa.photos.catalogue import load_catalogue
+    from ibifqa.photos.catalogue import parse_catalogue
     from ibifqa.photos.engraving import read_barrel, read_text
 
-    catalogue = load_catalogue(None)
+    catalogue = parse_catalogue(
+        "{assets: {DEMO: {name: Demo}}, points: {DEMO-PART: {asset: DEMO, name: Part}}}"
+    )
     lens = next(p for p in catalogue.points.values() if p.stand_in or p.magnification)
     writing = ["Demo Plan Apo", "63x/1.40 Oil", "inf/0.17"]
     texts = read_text(synthetic.render(catalogue, lens.id, engraving=writing, size=(1600, 1200)))

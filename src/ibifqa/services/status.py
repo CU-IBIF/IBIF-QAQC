@@ -9,16 +9,13 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from ibifqa.services import problems, schedule, signing
+from ibifqa.services import problems, programme, schedule, signing
 from ibifqa.services.collect import Forms, evidence, form, from_widget
 from ibifqa.services.control import Alert
 from ibifqa.services.registers import attention, same_instrument
 from ibifqa.services.results import PAIR, SESSION
 from ibifqa.services.schedule import due, is_open
 from ibifqa.store.records import Reader, Record, Writer
-
-CHECKS = frozenset({"FAST", "PSF", "PAIR", "MONTH", "OBJ", "SUP", "CO2", "POST"})
-"""Tests that say something about whether an instrument can be used."""
 
 IDLE_DAYS = 30
 """An instrument without a finished check for longer needs one before use (AST-07)."""
@@ -43,8 +40,9 @@ def board(reader: Reader, alerts: Sequence[Alert], today: date) -> list[Line]:
     """Return the state of every instrument (DEV-07). It is worked out, never typed."""
     assets = [r for r in reader.all("asset") if not r.data.get("merged_into")]
     checks: dict[str, list[Record]] = defaultdict(list)
+    codes = programme.status_codes(reader) | {"POST"}
     for task in reader.all("task"):
-        if task.data["code"] in CHECKS:
+        if task.data["code"] in codes:
             checks[str(task.data["asset"])].append(task)
     held = [d for d in reader.all("deviation") if d.data.get("disposition") in problems.HELD]
     visits = [

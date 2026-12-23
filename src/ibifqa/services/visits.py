@@ -6,11 +6,10 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
 
-from ibifqa.services import signing
+from ibifqa.services import programme, signing
 from ibifqa.services.control import Judged, Overview, title
 from ibifqa.services.registers import same_instrument, visited
 from ibifqa.services.schedule import RuleError, add, due, finish, is_open, reschedule
-from ibifqa.services.status import CHECKS
 from ibifqa.store.records import Reader, Record, Writer
 
 VISIT = "visit"
@@ -92,6 +91,7 @@ def update(writer: Writer, visit: Record, texts: dict[str, str | None]) -> Recor
 def evidence(reader: Reader, visit: Record) -> tuple[list[str], list[str]]:
     """Return the finished checks before and after a visit."""
     day, assets = _day(visit), same_instrument(reader, visit.data["asset"])
+    codes = programme.status_codes(reader) | {"PRE", "POST"}
     before, after = [], []
     for task in reader.all("task"):
         done = str(task.data.get("completed") or "")[:10]
@@ -99,7 +99,7 @@ def evidence(reader: Reader, visit: Record) -> tuple[list[str], list[str]]:
             continue
         gap = date.fromisoformat(done) - day
         code = task.data["code"]
-        if code not in CHECKS | {"PRE"} or task.data.get("problem") or abs(gap) > NEAR:
+        if code not in codes or task.data.get("problem") or abs(gap) > NEAR:
             continue
         # On the day itself only the name of the check says which side it is on.
         if gap < timedelta(0) or (not gap and code == "PRE"):

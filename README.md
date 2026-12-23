@@ -47,8 +47,9 @@ It opens in the browser, from this computer only, and sends nothing elsewhere.
 Use an empty test folder at first:
 
 1. Enter the folder and press **Create a new one**, then give your name.
-2. On **Data**, import a copy of the workbook. You see a check of every sheet
-   before anything is saved.
+2. On **Setup**, add your instruments and look through the tests, then make the first
+   schedule on **Schedule**. Or import a copy of the IBIF workbook on **Data**: you
+   see a check of every sheet before anything is saved.
 3. On **Settings**, choose the image folder and a snapshot folder on a
    different drive.
 4. Also there, name the approvers. Each sets a signing passphrase from their own
@@ -95,12 +96,11 @@ image folder/
 Others use the same folder with **Use this data folder**. One person can change
 things at a time; everyone can look.
 
-What each kind of task asks for is in
-[forms.yaml](src/ibifqa/config/forms.yaml). How often each test is
-done starts from [cadence.yaml](src/ibifqa/config/cadence.yaml) and is changed on the
-Schedule page. To change these or the inspection
-points without changing the program, put a copy in the data folder's `config`
-folder.
+What each kind of task asks for, how often each test is done, and what photos
+show are set on the **Setup** page. A new programme starts from the general files in
+[config](src/ibifqa/config); [config/example](src/ibifqa/config/example) holds the IBIF
+programme. A file of the same name in the data folder's `config` folder replaces
+the starting one.
 
 ## Photos from the command line
 
@@ -112,7 +112,7 @@ ibifqa photos check FOLDER answers.csv  # compare with your own answers
 
 **Checking real photos without sharing them.** List your photos in
 `answers.csv` with the columns `file,point`, using the IDs in
-[inspection_points.yaml](src/ibifqa/config/inspection_points.yaml) and on the
+[inspection_points.yaml](src/ibifqa/config/example/inspection_points.yaml) and on the
 Objectives page, and leaving
 `point` empty when none fits. `check` runs on your computer and prints only
 counts, which are safe to share. `--details` also names the files, for your own
