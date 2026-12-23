@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 
 import pytest
@@ -48,3 +49,15 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 @pytest.fixture(scope="session")
 def catalogue() -> Catalogue:
     return parse_catalogue(CATALOGUE)
+
+
+def network(path: Path) -> Path:
+    """Return a folder's address as on a network drive; on Windows, this computer's own share."""
+    if os.name != "nt":
+        return path
+    shared = Path(f"//localhost/{path.drive[0]}$", *path.parts[1:])
+    if not shared.exists():
+        if "CI" in os.environ:
+            raise RuntimeError(f"{shared} cannot be reached")
+        pytest.skip("needs administrator rights, to use this computer's own network share")
+    return shared

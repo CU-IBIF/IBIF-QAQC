@@ -27,6 +27,8 @@ PHOTO_MODES = frozenset({"1", "L", "LA", "P", "RGB", "RGBA", "CMYK", "YCbCr"})
 REDUCED_LONG_SIDE = 2000
 """Below this many pixels on the long side, a photo was probably reduced on its way (COL-14)."""
 
+PREVIEW_LONG_SIDE = 1600
+
 SKIP_SUFFIXES = frozenset({".tmp", ".part", ".partial", ".crdownload", ".ini", ".db"})
 _HEIF_BRANDS = frozenset({b"heic", b"heix", b"hevc", b"heim", b"heis", b"mif1", b"msf1"})
 
@@ -160,6 +162,17 @@ def with_text(photo: Photo) -> Photo:
     except OSError as exc:
         raise PhotoError(f"cannot be read ({exc.strerror or exc})") from None
     return replace(photo, texts=read_text(ImageOps.exif_transpose(_open(data))))
+
+
+def preview(data: bytes) -> bytes:
+    """Return a photo as an upright JPEG that every browser shows, also of a TIFF."""
+    upright = ImageOps.exif_transpose(_open(data))
+    profile = upright.info.get("icc_profile") if upright.mode == "RGB" else None
+    small = upright.convert("RGB")
+    small.thumbnail((PREVIEW_LONG_SIDE, PREVIEW_LONG_SIDE))
+    out = io.BytesIO()
+    small.save(out, "JPEG", quality=88, icc_profile=profile)
+    return out.getvalue()
 
 
 def scan(folder: Path, filed: Collection[str] = ()) -> Iterator[Photo | Unreadable]:

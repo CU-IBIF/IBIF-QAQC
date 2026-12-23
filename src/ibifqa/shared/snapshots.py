@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -39,6 +40,14 @@ class Snapshot:
 def same_drive(first: Path, second: Path) -> bool:
     """Whether two folders are on one drive, so that both would be lost together."""
     return first.resolve().stat().st_dev == second.resolve().stat().st_dev
+
+
+def _verify(path: Path, *, old: bool = False) -> int:
+    """Check a database on a drive through a local copy: SQLite refuses network addresses."""
+    with tempfile.TemporaryDirectory() as local:
+        copy = Path(local) / DATABASE
+        shutil.copyfile(path, copy)
+        return records.verify(copy, old=old)
 
 
 def _root(folder: DataFolder, target: Path) -> Path:
@@ -76,7 +85,7 @@ def create(folder: DataFolder, target: Path, now: datetime | None = None) -> Sna
         shutil.copyfile(database, work / DATABASE)
         shutil.copyfile(folder.home / MARKER, work / MARKER)
         shutil.copytree(folder.home / "config", work / "config")
-        revisions = records.verify(work / DATABASE)
+        revisions = _verify(work / DATABASE)
         files = {p.relative_to(work).as_posix(): sha256(p) for p in work.rglob("*") if p.is_file()}
         if files[DATABASE] != sha256(database):
             raise SharedError("The snapshot differs from the records.")
@@ -146,7 +155,7 @@ def restore(snapshot: Path, home: Path) -> int:
         for name, digest in manifest["files"].items():
             if sha256(snapshot / name) != digest:
                 raise SharedError(f"{name} in the snapshot is damaged.")
-        records.verify(snapshot / DATABASE, old=True)
+        _verify(snapshot / DATABASE, old=True)
         version = int(manifest["version"])
         for name in ("db", "evidence", "inbox", "state"):
             (home / name).mkdir()

@@ -15,8 +15,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import streamlit as st
+from streamlit.elements.lib import image_utils
 from streamlit.testing.v1 import AppTest
 
+from conftest import network
 from ibifqa.app import context, launch
 from ibifqa.photos.catalogue import load_catalogue
 from ibifqa.photos.synthetic import render, save
@@ -45,6 +48,14 @@ def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         return start(session)
 
     monkeypatch.setattr(Session, "start", note)
+
+    # Streamlit shows no picture by its path on a network drive, so no page may give a path.
+    def content_only(image: Any, *args: Any) -> str:
+        assert isinstance(image, bytes), "give the content of the picture, not its path"
+        return to_url(image, *args)
+
+    to_url = image_utils.image_to_url
+    monkeypatch.setattr(image_utils, "image_to_url", content_only)
     # The page tester replaces the main module, which would break tests that start processes.
     program = sys.modules["__main__"]
     yield
@@ -191,6 +202,25 @@ with folder.read() as reader:
 """
 
 
+PAGES = (
+    "pages.today",
+    "filing.show",
+    "results.show",
+    "decisions.board",
+    "decisions.review",
+    "pages.forms",
+    "pages.photos",
+    "reporting.show",
+    "registers.problems",
+    "registers.service",
+    "lenses.show",
+    "registers.show",
+    "plan.show",
+    "pages.data",
+    "pages.settings",
+)
+
+
 def show(page: str) -> AppTest:
     app = AppTest.from_string(PAGE.format(page=page), default_timeout=30).run()
     assert not app.exception
@@ -280,6 +310,36 @@ def test_inbox_files_only_what_is_confirmed(folder: DataFolder) -> None:
     assert (photo.data["point"], photo.data["task"]) == ("FAC-N2", "Q05-01")
     assert (folder.home / "inbox" / "n2.png").exists()
     assert "already filed" in " ".join(c.value for c in app.caption)
+
+
+@pytest.mark.req("COL-11", "SHR-10")
+def test_photos_on_a_network_drive(folder: DataFolder, tmp_path: Path) -> None:
+    home = network(folder.home)
+    homes.remember(tmp_path / "local", home)
+    catalogue = load_catalogue()
+    picture = render(catalogue, "FAC-N2", size=(1200, 900))
+    save(picture, home / "inbox" / "n2.png", taken=datetime.now())
+    app = show("pages.photos")
+    app.checkbox[0].check().run()
+    press(app, "File 1 photo")
+    # The next photo is shown beside the one just filed.
+    picture = render(catalogue, "FAC-N2", size=(1200, 900), seed=1)
+    save(picture, home / "inbox" / "n2 again.tif", taken=datetime.now())
+    app = show("pages.photos")
+    captions = [i.caption for e in app.get("image") for i in e.proto.imgs]
+    assert [c.split(":")[0] for c in captions] == ["n2 again.tif", "Previous"]
+    with folder.read() as reader:
+        (photo,) = reader.all("photo")
+    (home / photo.data["stored"]).unlink()
+    st.cache_data.clear()
+    assert "cannot be shown" in show("pages.photos").warning[0].value
+
+
+@pytest.mark.req("SHR-10")
+def test_every_page_opens_on_a_network_drive(folder: DataFolder, tmp_path: Path) -> None:
+    homes.remember(tmp_path / "local", network(folder.home))
+    for page in PAGES:
+        show(page)
 
 
 @pytest.mark.req("COL-05", "COL-16", "COL-17", "SCH-04")
