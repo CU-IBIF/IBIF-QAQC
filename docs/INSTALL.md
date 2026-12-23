@@ -32,7 +32,9 @@ signed.
 The hub opens in the browser at 127.0.0.1. Nothing outside this computer can
 reach it, and it sends nothing out.
 
-**Making a release** (developer). Push a version tag such as `v0.1.0`. GitHub
+**Making a release** (developer). Start the CI workflow by hand (Actions > CI >
+Run workflow); it tests on Windows, which pull requests do not. When it has passed,
+push a version tag such as `v0.1.0`. GitHub
 builds the download, tries it, and puts it in a draft release, which a person
 publishes.
 

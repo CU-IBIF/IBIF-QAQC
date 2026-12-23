@@ -140,8 +140,9 @@ have been read so far, so real engravings need this check.
 `python -m pip install -e ".[dev]"`, then `pytest -n auto`, `mypy`, and
 `ruff check .`. After changing a need, requirement, risk, or study, run
 `python tools/traceability.py`; it reports gaps and regenerates the matrices.
-To save Actions minutes, pull requests are tested on Windows with Python 3.13
-only. Start the CI workflow by hand to include Linux and Python 3.12. The program
+To save Actions minutes, pull requests are tested on Linux with Python 3.13 only,
+and nothing runs after a merge. Start the CI workflow by hand to include Windows
+and Python 3.12; always do so before a release. The program
 without Python is built only for a release, or when the Package workflow is
 started by hand; do that after a change to the packaging or the dependencies. To
 build one yourself, `pip install ".[package]"`, then
