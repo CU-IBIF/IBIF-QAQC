@@ -1,12 +1,11 @@
 name: CI
 
-# To save Actions minutes, tests run by themselves only on Windows with Python
-# 3.13, the version of the packaged program. Started by hand (Actions > CI > Run
-# workflow), they also run on Linux and with Python 3.12.
+# To save Actions minutes, pull requests are tested on Linux with Python 3.13
+# only, and nothing runs after a merge. Started by hand (Actions > CI > Run
+# workflow), the tests also run on Windows, which the facility uses, and with
+# Python 3.12. Do so before every release.
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -36,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["windows-latest"]') }}
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest"]') }}
         python: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["3.12", "3.13"]') || fromJSON('["3.13"]') }}
     steps:
       - uses: actions/checkout@v7

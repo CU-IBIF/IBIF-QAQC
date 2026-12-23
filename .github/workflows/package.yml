@@ -1,13 +1,10 @@
 name: Package
 
-# To save Actions minutes, the Windows package is built only after a merge.
-# Started by hand (Actions > Package > Run workflow, on any branch), the Linux
-# package is built too. Do this before merging a change to the packaging or the
-# dependencies.
+# To save Actions minutes, this runs only when started by hand (Actions > Package
+# > Run workflow, on any branch). Do so before a release, and after a change to the
+# packaging or the dependencies. The Release workflow builds the download itself.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

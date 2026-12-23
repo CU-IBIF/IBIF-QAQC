@@ -18,20 +18,23 @@ Make them empty. Nobody should change files in the data folder by hand.
 
 ## 2. Installing on a computer
 
-**Without Python (Windows).** Take `ibifqa-Windows.zip` from the
+**With Python 3.12 or later**, as for the widgets. `python -m pip install .` in a copy of this
+repository, then `ibifqa app`.
+
+**Without Python (Windows).** Made only for releases. Take
+`ibifqa-Windows.zip` from the
 [releases](https://github.com/CU-IBIF/IBIF-QAQC/releases), unpack it to the
 computer's own disk, e.g. `C:\Apps\ibifqa`, and start
 `ibifqa.exe`. Its window stays open while the hub runs; closing it ends the hub.
 Windows may warn that the publisher is unknown, because the program is not
 signed.
 
-**With Python 3.12 or later.** `python -m pip install .` in a copy of this
-repository, then `ibifqa app`.
-
 The hub opens in the browser at 127.0.0.1. Nothing outside this computer can
 reach it, and it sends nothing out.
 
-**Making a release** (developer). Push a version tag such as `v0.1.0`. GitHub
+**Making a release** (developer). Start the CI workflow by hand (Actions > CI >
+Run workflow); it tests on Windows, which pull requests do not. When it has passed,
+push a version tag such as `v0.1.0`. GitHub
 builds the download, tries it, and puts it in a draft release, which a person
 publishes.
 
