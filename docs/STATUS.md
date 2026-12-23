@@ -41,6 +41,7 @@ made-up data, not validated.
 | Status board, and a dated page for microscope users | DEV-07, AST-07, NFR-13 |
 | From a task to its files, results, decisions, problems, and release, with the gaps | REC-05 |
 | Service visits: checks before and after found by themselves, results side by side, signed release; the checks move with a new date | SVC-03 to SVC-05, SCH-09 |
+| Repair visits with vendor, reason, and problem; one list of all visits | SVC-06 |
 | Cadence coverage and changes; the schedule continued, or rebuilt around what is done | SCH-07, SCH-08 |
 | Setup of any facility without a workbook: instruments, tests, photo points, references, weekly minutes; dates follow from the first Monday chosen | SCH-11 |
 | Tasks added by hand; a done service without a recorded visit is pointed out and can become a task | SCH-10 |

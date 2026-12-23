@@ -420,7 +420,7 @@ def monthly(
         f"{len(view.alerts)} results wait for a decision.",
         f"{len(gaps)} tests are not done as often as planned.",
     ]
-    text += [f"Service visit of {v.data['asset']} on {v.data['day']}." for v in took_place]
+    text += [f"{visits.kind(v)} of {v.data['asset']} on {v.data['day']}." for v in took_place]
     return Report(
         f"MONTH-{start:%Y-%m}",
         "MONTH",
@@ -513,10 +513,12 @@ def instrument(
                 "Service visits",
                 (),
                 _table(
-                    ("Day", "What was changed", "Baselines", "Released"),
+                    ("Day", "Kind", "Vendor", "What was changed", "Baselines", "Released"),
                     [
                         (
                             v.data["day"],
+                            visits.kind(v),
+                            v.data.get("vendor") or "",
                             v.data["changes"] or "",
                             v.data["effect"] or "",
                             signing.describe(reader, v) if v.data["released"] else "not released",
@@ -549,6 +551,7 @@ def visit(reader: Reader, view: Overview, record: Record, actor: str) -> Report:
     same = registers.same_instrument(reader, data["asset"])
     before, after = visits.evidence(reader, record)
     lacking = visits.missing(reader, record)
+    no_before = "none" if visits.kind(record) == visits.REPAIR else "missing"
     if data["released"]:
         state = signing.describe(reader, record)
     else:
@@ -556,11 +559,15 @@ def visit(reader: Reader, view: Overview, record: Record, actor: str) -> Report:
     facts = (
         ("Asset", data["asset"]),
         ("Day", data["day"]),
+        ("Kind", visits.kind(record)),
+        ("Vendor or engineer", data.get("vendor") or "not given"),
+        ("What it was for", data.get("why") or "planned maintenance"),
+        ("Problem", data.get("problem") or "none"),
         ("Engineer's report", data["report"] or "missing"),
         ("What was changed", data["changes"] or "missing"),
         ("Meaning for the baselines", data["effect"] or "missing"),
         ("Criterion for release", data["criterion"] or "missing"),
-        ("Checks before", ", ".join(before) or "missing"),
+        ("Checks before", ", ".join(before) or no_before),
         ("Checks after", ", ".join(after) or "missing"),
     )
 

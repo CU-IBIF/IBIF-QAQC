@@ -126,6 +126,7 @@ later than the requirement's own.
 | DEV-05, DEV-07 | I, S, V | Hold on asset and on mode shows on the board and in its export; HV-06 |
 | DEV-06 | I, V | Weekly page against a prepared week; HV-03 |
 | SVC-01, SVC-02 | U, I | Register load; due date from actual date; inferred dates marked |
+| SVC-06 | U, I | A repair is recorded and listed, the next maintenance date and register stay, and a missed maintenance visit is still pointed out |
 | SVC-03, SVC-04, SVC-05 | I, V | Visit with and without each evidence item; no reset or release; HV-05 |
 | STU-01, STU-02, STU-03 | U, I, R | Qualified IDs; status only by signature; version change raises a flag |
 | REC-01 | U, I, V | UPDATE and DELETE refused in every record table; revision history; HV-08 |

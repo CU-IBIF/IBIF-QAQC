@@ -621,6 +621,55 @@ def test_a_visit_is_released_only_when_complete(hub: Hub) -> None:
         hub(OLA, lambda w: visits.update(w, visit, {"changes": "x"}))
 
 
+@pytest.mark.req("SVC-06")
+def test_a_repair_leaves_maintenance_alone(hub: Hub) -> None:
+    today = START + timedelta(days=20)
+    day = START + timedelta(days=10)
+    hub.put("asset", "980", name="LSM 980")
+    entry = hub.put("service", "980", asset="980", visit="2026-10-01", interval_months=6)
+    hub.put("deviation", "DEV-1", asset="980", trigger="no laser")
+    hub.done("MFG-01", "MFG", day)
+
+    def repair(**more: Any) -> Any:
+        given = {"day": day, "why": "laser off", "vendor": "Acme", "problem": "DEV-1", **more}
+        when, why = given.pop("day"), given.pop("why")
+        return hub(OLA, lambda w: visits.record_repair(w, "980", when, why, today, **given))
+
+    with refuses("what the repair was for"):
+        repair(why=" ")
+    with refuses("not taken place"):
+        repair(day=today + timedelta(days=1))
+    with refuses("no problem DEV-9"):
+        repair(problem="DEV-9")
+    first, second = repair(), repair(vendor="")
+    assert first.id != second.id
+    assert (first.data["vendor"], first.data["problem"]) == ("Acme", "DEV-1")
+    assert second.data["vendor"] is None
+    assert hub.get("service", "980").data == entry.data  # maintenance is due when it was
+    assert [t.id for t in hub.read(visits.unrecorded)] == ["MFG-01"]  # and still to be recorded
+    assert "a check before" not in hub.read(lambda r: visits.missing(r, first))
+    assert "a check after" in hub.read(lambda r: visits.missing(r, first))
+
+    hub(OLA, lambda w: visits.record_visit(w, entry, day, "", today, "Zeiss"))
+    listed = hub.read(lambda r: visits.log(r, "980"))
+    assert sorted(map(visits.kind, listed)) == [visits.PM, visits.REPAIR, visits.REPAIR]
+    assert not hub.read(visits.unrecorded)
+
+
+@pytest.mark.req("SVC-06", "SCH-10")
+def test_a_repair_planned_by_hand_needs_one_record(hub: Hub) -> None:
+    hub.put("asset", "980", name="LSM 980")
+    hub.put("service", "980", asset="980")
+    hub.task("Q05-30", "MFG", START, status="Done", completed=START.isoformat(), by_hand=True)
+    found = hub.read(visits.unrecorded)
+    assert [t.id for t in found] == ["Q05-30"]
+    hub(OLA, lambda w: visits.remind(w, found, START))
+    hub(OLA, lambda w: visits.record_repair(w, "980", START, "shutter", START))
+    task = next(t for t in hub.read(lambda r: r.all("task")) if t.data.get("reminder"))
+    assert task.data["status"] == "Done"
+    assert not hub.read(visits.unrecorded)
+
+
 @pytest.mark.req("SVC-04")
 def test_results_before_and_after(hub: Hub) -> None:
     line = series([*steady(20), 120.0])

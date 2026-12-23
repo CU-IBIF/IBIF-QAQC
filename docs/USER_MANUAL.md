@@ -83,7 +83,11 @@ instrument on hold is released only by an approver.
 
 **Service.** Record a visit when it has taken place. The hub finds the checks
 around it and says what is missing for the release. If a service task is done but
-no visit is recorded, **Today** says so and can add a task for it.
+no visit is recorded, **Today** says so and can add a task for it. A repair that was
+not planned goes under **Record a repair visit**, with the vendor, the reason, and the
+problem it was for. It does not change when maintenance is next due. The instrument
+shows as not released until a check after the repair and an approver's signature.
+**All visits** lists maintenance and repairs together.
 
 **Limits** (**Registers**). Anyone can enter one for power, CO₂, grid,
 temperature, or a result: at least, at most, or both, in its own unit or in

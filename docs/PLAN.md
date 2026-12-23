@@ -208,6 +208,7 @@ corrections add a revision and the original stays readable.
 | SVC-03 | A visit shall link before-service evidence, engineer report, changes and parts, after-service evidence, and the release decision; missing parts shall be listed. | M | M3 | UN-07, UN-06 |
 | SVC-04 | The system shall show before and after results side by side per configuration against the last approved baseline. | M | M3 | UN-07, UN-04 |
 | SVC-05 | A completed visit shall add an event to the affected charts and require an assessment of bridging or requalification; it shall not reset baselines or release the asset. | M | M3 | UN-07, UN-05 |
+| SVC-06 | Repair visits that were not planned shall be recorded for any registered instrument, with the vendor, the reason, and the problem they were for, without changing when maintenance is next due. All visits, maintenance and repairs, shall be listed together. | M | M6 | UN-07 |
 
 ### 3.8 Validation tracking (STU)
 
