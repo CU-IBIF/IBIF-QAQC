@@ -678,10 +678,13 @@ def test_setup_of_a_new_facility(tmp_path: Path) -> None:
     assert "ready to be planned" in app.info[0].value
     next(d for d in app.date_input if d.label == "First Monday").set_value(date(2031, 3, 3))
     app.run()
+    next(n for n in app.number_input if n.label.startswith("Most")).set_value(110)
+    next(m for m in app.multiselect if m.label == "Leave out").set_value(["FAC"])
+    app.run()
     next(t for t in app.text_input if "passphrase" in t.label).input("correct horse")
     press(app, "Approve and use")
     with folder.read() as reader:
         tasks = reader.all("task")
-        assert {t.data["asset"] for t in tasks} == {"FAC", "LS1"}
+        assert {t.data["asset"] for t in tasks} == {"LS1"}
         assert min(t.data["due"] for t in tasks) >= "2031-03-03"
-        assert schedule.cap(reader) == 90
+        assert schedule.cap(reader) == 110

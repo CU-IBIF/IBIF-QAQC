@@ -10,7 +10,7 @@ import streamlit as st
 from ibifqa.app.context import PROBLEMS, Context
 from ibifqa.app.decisions import sign_box
 from ibifqa.photos.catalogue import FACILITY
-from ibifqa.services import planning, programme, schedule
+from ibifqa.services import people, planning, programme, schedule
 
 
 def show(ctx: Context) -> None:
@@ -20,11 +20,12 @@ def show(ctx: Context) -> None:
     tasks = ctx.reader.all("task")
     try:
         cadences = planning.cadences(ctx.reader, ctx.config("cadence.yaml"))
+        everything = planning.cadences(ctx.reader, ctx.config("cadence.yaml"), everything=True)
         found = planning.coverage(ctx.reader, cadences, today)
     except PROBLEMS as exc:
         st.error(str(exc))
         return
-    if not cadences:
+    if not everything:
         st.info("No instrument has a test yet. Set them on the **Setup** page.")
         return
     gaps = [c for c in found if c.problem]
@@ -53,8 +54,8 @@ def show(ctx: Context) -> None:
             ),
             hide_index=True,
         )
-    with st.expander("Change how often tests are done"):
-        _cadence(ctx, cadences)
+    with st.expander("Time and frequency of each test"):
+        _cadence(ctx, everything)
     with st.expander("Add a task"):
         _add(ctx)
     st.subheader("New schedule")
@@ -63,7 +64,7 @@ def show(ctx: Context) -> None:
         st.caption(f"The present schedule ends on {last}.")
     title = "Continue or rebuild the schedule" if last else "Make the first schedule"
     with st.expander(title, expanded=not last):
-        _new_schedule(ctx, cadences, last)
+        _new_schedule(ctx, everything, last)
 
 
 def _cadence(ctx: Context, cadences: list[planning.Cadence]) -> None:
@@ -138,8 +139,45 @@ def _new_schedule(ctx: Context, cadences: list[planning.Cadence], last: date | N
     left, right = st.columns(2)
     start = left.date_input("First Monday", monday, key=f"start.{rebuild}")
     weeks = int(right.number_input("Weeks", 1, 60, usual, key=f"weeks.{rebuild}"))
+    most = left.number_input(
+        "Most minutes in a week",
+        1,
+        10_000,
+        int(schedule.cap(ctx.reader)),
+        step=10,
+        key=f"most.{rebuild}",
+    )
+    need: dict[str, float] = {}
+    for c in cadences:
+        need[c.asset] = need.get(c.asset, 0) + c.minutes * max(1, len(c.days)) / c.weeks
+    before = people.setting(ctx.reader, planning.LEFT_OUT, [])
+    left_out = right.multiselect(
+        "Leave out",
+        sorted(need, key=lambda a: (-need[a], a)),
+        [a for a in before if a in need],
+        format_func=lambda a: f"{a} ({need[a]:.0f} min a week)",
+        key=f"without.{rebuild}",
+        help="These get no tests until you make a schedule with them again.",
+    )
+    st.caption(
+        "The minutes of each test are set above, under **Time and frequency of each test**."
+    )
+    spread = st.checkbox(
+        "Even out the weeks: the first of a test may be late once",
+        key=f"spread.{rebuild}",
+        help="Helps when many tests are due at the same time. Later ones keep their interval.",
+    )
     try:
-        draft = planning.draft(ctx.reader, cadences, start, weeks, rebuild=rebuild)
+        draft = planning.draft(
+            ctx.reader,
+            cadences,
+            start,
+            weeks,
+            rebuild=rebuild,
+            spread=spread,
+            most=most,
+            left_out=left_out,
+        )
     except PROBLEMS as exc:
         st.error(str(exc))
         return
@@ -169,6 +207,6 @@ def _new_schedule(ctx: Context, cadences: list[planning.Cadence], last: date | N
     sign_box(
         ctx,
         "Approve and use the schedule",
-        f"plan.{start}.{weeks}.{rebuild}",
+        f"plan.{start}.{weeks}.{rebuild}.{spread}.{most}.{left_out}",
         lambda w, passphrase, own: planning.adopt(w, draft, passphrase),
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from datetime import date, timedelta
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -342,3 +343,69 @@ def test_what_is_left_to_do(site: Site) -> None:
 def test_new_ids_fit_file_names(site: Site) -> None:
     with refuses("file names"):
         site(lambda w: registers.save_table(w, "asset", [{"id": "LS-1", "name": "x"}], ""))
+
+
+@pytest.mark.req("SCH-07", "SCH-06")
+def test_weeks_are_evened_out_when_everything_is_due(site: Site) -> None:
+    rows = [{"id": f"M{n}", "name": f"M{n}", "tier": "C"} for n in range(8)]
+    site(lambda w: registers.save_table(w, "asset", rows, ""))
+    long_ago = START - timedelta(weeks=8)
+
+    def overdue(w: Writer) -> None:
+        for n in range(8):
+            schedule.add(w, f"M{n}", "MONTH", long_ago, "monthly", 30, by_hand=True)
+
+    site(overdue)
+    site(lambda w: programme.set_cap(w, 130, START))
+    wanted = [c for c in site.read(planning.cadences) if c.code == "MONTH"]
+    strict = site.read(lambda r: planning.draft(r, wanted, START, 12))
+    assert len(strict.over) == 3
+    even = site.read(lambda r: planning.draft(r, wanted, START, 12, spread=True))
+    assert not even.over
+    assert len(even.tasks) == len(strict.tasks)
+    for row in rows:
+        due = [date.fromisoformat(t["due"]) for t in even.tasks if t["asset"] == row["id"]]
+        assert (due[0] - START).days < 28
+        assert {(b - a).days for a, b in pairwise(due)} == {28}
+
+
+@pytest.mark.req("SCH-11", "SCH-07")
+def test_minutes_and_instruments_are_chosen_with_the_schedule(site: Site) -> None:
+    site.instruments()
+    every = site.read(planning.cadences)
+
+    def make(weeks: int, start: date, left_out: list[str], most: float) -> planning.Draft:
+        def ask(r: Reader) -> planning.Draft:
+            wanted = planning.cadences(r, everything=True)
+            return planning.draft(
+                r, wanted, start, weeks, rebuild=True, most=most, left_out=left_out
+            )
+
+        found = site.read(ask)
+        assert isinstance(found, planning.Draft)
+        return found
+
+    assert make(8, START, [], 20).over
+    assert site.read(schedule.cap) == schedule.DEFAULT_CAP  # nothing changes before approval
+    plan = make(8, START, ["STED", "CONF3"], 150)
+    assert not plan.over
+    assert {t["asset"] for t in plan.tasks} == {"FAC", "LS1"}
+    site(lambda w: planning.adopt(w, plan, WORD))
+    assert {w.cap for w in site.read(schedule.weeks).values()} == {150}
+    assert {c.asset for c in site.read(planning.cadences)} == {"FAC", "LS1"}
+
+    # Another choice later brings the instruments back, and frees the weeks from others.
+    later = make(7, later_start(), ["LS1"], 90)
+    site(lambda w: planning.adopt(w, later, WORD))
+    assert site.read(planning.cadences) == [c for c in every if c.asset != "LS1"]
+    weeks = site.read(schedule.weeks)
+    assert weeks[START].cap == 150
+    assert {w.cap for day, w in weeks.items() if day > START} == {90}
+    left = [t for t in site.read(lambda r: r.all("task")) if schedule.is_open(t)]
+    assert "LS1" not in {t.data["asset"] for t in left if schedule.due(t) >= later_start()}
+    with refuses("most minutes"):
+        make(4, START, [], 0)
+
+
+def later_start() -> date:
+    return START + timedelta(days=7)

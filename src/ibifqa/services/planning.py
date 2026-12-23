@@ -38,11 +38,18 @@ OWN = "cadence"
 """The setting that holds cadences changed in the hub."""
 
 
-def cadences(reader: Reader, path: Path | None = None) -> list[Cadence]:
+LEFT_OUT = "left_out"
+"""The setting with the instruments that are not tested for now."""
+
+
+def cadences(
+    reader: Reader, path: Path | None = None, *, everything: bool = False
+) -> list[Cadence]:
     """Return the cadence of every active instrument, by tier or by name.
 
     Minutes, wording, and weekday are those of the present schedule. What was changed
-    on the Schedule page comes last and wins.
+    on the Schedule page comes last and wins. Instruments left out of the schedule are
+    returned only with ``everything``.
     """
     try:
         rules = programme.rules(reader, path)
@@ -51,6 +58,8 @@ def cadences(reader: Reader, path: Path | None = None) -> list[Cadence]:
             if not task.data.get("repeat_of"):
                 earlier[task.data["asset"], task.data["code"]].append(task)
         out = {r.id for r in reader.all("asset") if r.data.get("merged_into") or _dormant(r)}
+        if not everything:
+            out |= set(people.setting(reader, LEFT_OUT, []))
         wanted: dict[tuple[str, str], dict[str, Any]] = {}
         for code, rule in rules.items():
             places = {a.id: rule.get(str(a.data.get("tier"))) for a in reader.all("asset")}
@@ -180,21 +189,42 @@ class Draft:
     """Weeks above the cap."""
     replaced: tuple[Record, ...] = ()
     """Open tasks that this schedule cancels."""
+    cap: float | None = None
+    """The most minutes of a week, if chosen for this schedule."""
+    left_out: tuple[str, ...] | None = None
+    """Instruments without tests from now on, if chosen for this schedule."""
 
 
 def draft(
-    reader: Reader, wanted: Sequence[Cadence], start: date, weeks: int, *, rebuild: bool = False
+    reader: Reader,
+    wanted: Sequence[Cadence],
+    start: date,
+    weeks: int,
+    *,
+    rebuild: bool = False,
+    spread: bool = False,
+    most: float | None = None,
+    left_out: Sequence[str] | None = None,
 ) -> Draft:
     """Work out the tasks of a period, keeping rhythm and weekly minutes (SCH-07).
 
     With ``rebuild`` the period may already have tasks. Open ones from the schedule are
     then replaced. What is done, repeats, tasks added by hand, service, and validation stay,
     and their minutes count.
+
+    With ``spread`` the first test of an instrument may come late, by less than one interval,
+    where that evens out the weeks. From then on every interval is kept.
+    ``most`` is the most minutes of a week, and ``left_out`` names instruments that get
+    no tests; both become settings when the schedule is approved.
     """
     if start.weekday() != 0:
         raise RuleError("A period starts on a Monday.")
     if not 1 <= weeks <= 60:
         raise RuleError("Choose 1 to 60 weeks.")
+    if most is not None and most < 1:
+        raise RuleError("Give the most minutes of a week.")
+    wanted = [c for c in wanted if c.asset not in (left_out or ())]
+    limit = cap(reader) if most is None else most
     end = start + timedelta(weeks=weeks)
     every = reader.all("task")
     inside = [t for t in every if start <= due(t) < end]
@@ -220,7 +250,7 @@ def draft(
         latest = cadence.weeks - 1  # never done: any week of the first interval
         if last is not None:
             latest = (last - timedelta(days=last.weekday()) - start).days // 7 + cadence.weeks
-        latest = min(max(latest, 0), cadence.weeks - 1)
+        latest = cadence.weeks - 1 if spread else min(max(latest, 0), cadence.weeks - 1)
         # Any first week up to the latest keeps the interval; take the one that loads least.
         first = min(
             range(latest, -1, -1),
@@ -233,8 +263,8 @@ def draft(
     # An instrument that is new has no usual day: spread these over the week.
     known = {asset for asset, _ in past}
     fresh = sorted({c.asset for c in wanted} - known)
-    spread = {asset: n % 5 for n, asset in enumerate(fresh)}
-    numbers, new = _numbers(reader, mondays)
+    usual_day = {asset: n % 5 for n, asset in enumerate(fresh)}
+    numbers, new = _numbers(reader, mondays, limit)
     tasks: list[Row] = []
     taken: set[str] = set()
     for week, monday in enumerate(mondays):
@@ -243,7 +273,7 @@ def draft(
             for w, c in placed
             if w == week
             for day in c.days
-            or (_weekday(past.get((c.asset, c.code), []), spread.get(c.asset, 2)),)
+            or (_weekday(past.get((c.asset, c.code), []), usual_day.get(c.asset, 2)),)
         )
         for day, _, _, c in days:
             key = next_id(reader, numbers[monday], taken)
@@ -262,13 +292,14 @@ def draft(
                 "generated": True,
             }
             tasks.append(row)
-    most = cap(reader)
     over = [f"week of {d}: {m:.0f} min" for d, m in zip(mondays, load, strict=True)]
     return Draft(
         tuple(tasks),
         tuple(new),
-        tuple(text for text, m in zip(over, load, strict=True) if m > most),
+        tuple(text for text, m in zip(over, load, strict=True) if m > limit),
         replaced,
+        most,
+        None if left_out is None else tuple(sorted(left_out)),
     )
 
 
@@ -286,7 +317,9 @@ def _generated(task: Record) -> bool:
     )
 
 
-def _numbers(reader: Reader, mondays: Sequence[date]) -> tuple[dict[date, int], list[Row]]:
+def _numbers(
+    reader: Reader, mondays: Sequence[date], most: float
+) -> tuple[dict[date, int], list[Row]]:
     """Return the number of each week, and the weeks that are new."""
     known: dict[date, int] = {}
     for record in reader.all("week"):
@@ -312,7 +345,7 @@ def _numbers(reader: Reader, mondays: Sequence[date]) -> tuple[dict[date, int], 
                     "week": week,
                     "start": monday.isoformat(),
                     "cycle": (week - 1) // 4 + 1,
-                    "cap": cap(reader),
+                    "cap": most,
                 }
             )
     return known, new
@@ -330,6 +363,10 @@ def adopt(writer: Writer, plan: Draft, passphrase: str) -> Record:
     if not plan.tasks:
         raise RuleError("The schedule is empty.")
     days = sorted(t["due"] for t in plan.tasks)
+    if plan.cap is not None and plan.cap != cap(writer):
+        programme.set_cap(writer, plan.cap, date.fromisoformat(days[0]))
+    if plan.left_out is not None and list(plan.left_out) != people.setting(writer, LEFT_OUT, []):
+        people.set_setting(writer, LEFT_OUT, list(plan.left_out), "chosen with the schedule")
     for task in plan.replaced:
         set_status(writer, task, "Cancelled", "the schedule was rebuilt")
     for row in plan.weeks:
@@ -342,6 +379,8 @@ def adopt(writer: Writer, plan: Draft, passphrase: str) -> Record:
         "tasks": len(plan.tasks),
         "replaced": len(plan.replaced),
         "over": list(plan.over),
+        "cap": plan.cap,
+        "left_out": list(plan.left_out or ()),
         "approved": False,
     }
     name = f"{days[0]} to {days[-1]}"

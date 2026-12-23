@@ -97,12 +97,17 @@ approver. A new one never changes the old one.
 **Schedule.**
 
 - **Add a task** for anything that is not planned.
-- **Change how often tests are done**: weeks and minutes for each instrument and
+- **Time and frequency of each test**: weeks and minutes for each instrument and
   test. Add or delete rows.
 - **Continue or rebuild the schedule**: continue after the last task, or replace
   the open tasks from a Monday on. You see the new schedule first. What is done,
   repeats, service, validation, and tasks you added stay. Replaced tasks are marked as
   cancelled, never deleted. An approver signs.
+- **Most minutes in a week** and **Leave out**: change them while you look at the new
+  schedule, until it fits your staff time. Both are kept when an approver signs. An
+  instrument left out gets no tests until a schedule includes it again.
+- **Even out the weeks**: if weeks are above the cap because many tests are due at
+  once, the first of each may come late, once and by less than one interval.
 
 **Reports.** Choose one and press **Show**. **Issue** stores it as HTML and PDF
 for good. Issuing it again makes a new revision that names the one it replaces.
