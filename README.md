@@ -141,9 +141,9 @@ have been read so far, so real engravings need this check.
 `ruff check .`. After changing a need, requirement, risk, or study, run
 `python tools/traceability.py`; it reports gaps and regenerates the matrices.
 To save Actions minutes, pull requests are tested on Windows with Python 3.13
-only, and the Windows package is built and tried after a merge. Start the CI or
-Package workflow by hand to include Linux (and Python 3.12 in CI); do so before
-merging a change to the packaging or the dependencies. To
+only. Start the CI workflow by hand to include Linux and Python 3.12. The program
+without Python is built only for a release, or when the Package workflow is
+started by hand; do that after a change to the packaging or the dependencies. To
 build one yourself, `pip install ".[package]"`, then
 `pyinstaller packaging/ibifqa.spec`. `tools/load_test.py` measures a drive with
 five years of made-up data. Fonts in reports: DejaVu

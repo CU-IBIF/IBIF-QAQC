@@ -49,7 +49,7 @@ made-up data, not validated.
 | Comparison of two workbooks, or of one with the hub; a random sample for a reviewer | REP-03 |
 | Photos, reports, and images read again and compared with their hash; reminder after 30 days | REC-09 |
 | Installation check on a page or from the command line, accepted by signature; a race between computers | NFR-10 |
-| Package without Python, built and tried on Windows after every merge, on Linux when started by hand | SHR-09 |
+| Package without Python, built and tried for a release, or when started by hand | SHR-09 |
 | Response with five years of data and five sessions (below) | NFR-03 |
 
 Supported widget databases: PSFWidget version 2 and MicrotubuleWidget
