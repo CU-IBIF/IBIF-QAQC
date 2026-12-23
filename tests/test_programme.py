@@ -156,6 +156,7 @@ def test_tests_are_changed_and_stopped(site: Site) -> None:
     assert site.edit(lambda rows: rows["PSF"].update(minutes=40, tool="MicrotubuleWidget")) == 1
     assert site.read(lambda r: programme.tool_codes(r, programme.FIBRES)) == {"PAIR", "PSF"}
     assert site.read(lambda r: programme.tool_codes(r, programme.BEADS)) == {"FAST"}
+    assert site.read(lambda r: programme.tool_codes(r, programme.LASERS)) == {"MONTH"}
     assert site.edit(lambda rows: rows.pop("FAST"), "not needed") == 1
     assert "FAST" not in {c.code for c in site.read(planning.cadences)}
     # Its old tasks still say something about an instrument.

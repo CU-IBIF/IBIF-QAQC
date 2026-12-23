@@ -1,6 +1,6 @@
 # Setting up the analysis workstation
 
-PSFWidget and MicrotubuleWidget run on one workstation away from the
+The widgets run on one workstation away from the
 microscopes. The microscopes' computers only take images and save them on the
 network drive, so analysis never keeps anyone from an instrument.
 
@@ -70,6 +70,26 @@ patterns = ["*-PAIR-*.czi"]
 folder = "//server/qa/backups/bpae"
 schedule = "daily 02:30"
 ```
+
+### Laser power
+
+PowerWidget reads the files of the power meter. In its `config/settings.yaml`:
+
+```yaml
+database: C:/QA/powerwidget.sqlite
+output_root: //server/qa/reports/power
+backup_dir: //server/qa/backups/power
+```
+
+Its `config/automation.yaml` names the folders it watches and when it makes the
+backup. Let Windows Task Scheduler call `powerwidget run --config C:/QA/config`
+every few minutes. The hub does not start it, so leave it out of **Analysis on this
+computer**; enter its backup and report folders on **Settings** like the others.
+
+The meter's program names its files itself. Save them in a folder that starts
+with the task ID, e.g. `Q05-07 power`, and the hub finds the task.
+
+### Folders
 
 **Watch the instrument's folder, not the top of the image folder.** A new file at
 the top is still being saved or about to get its full name. Once filed, its name

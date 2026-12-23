@@ -278,7 +278,7 @@ def _widgets() -> str:
         numbers = [v for s in found.sessions for c in s["channels"] for v in c["metrics"].values()]
         _need(len(numbers) >= 10, f"{path.name} has too few values")
         texts.append(f"{found.tool}: {len(found.sessions)} sessions, {len(numbers)} values")
-    _need(len(texts) == 2, "the samples of both widgets are not installed")
+    _need(len(texts) == 3, "the samples of all three widgets are not installed")
     return "; ".join(texts)
 
 

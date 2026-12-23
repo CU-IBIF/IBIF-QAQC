@@ -14,7 +14,7 @@ demands went, and record what was found that the design must handle.
 | IBIF AVT QA 6-month workbook (Excel) | draft v0.3 | SHA-256 `30f4c8a123ac73e52c01d75e4cf3ff8bb711d5ed771efd0fd6150f5cf8889c9a` |
 | [PSFWidget](https://github.com/CU-IBIF/PSFWidget) | `main`, pre-release | commit `9c0f285` |
 | [MicrotubuleWidget](https://github.com/CU-IBIF/MicrotubuleWidget) | `main`, not released | commit `b32bbf0` |
-| [PowerWidget](https://github.com/CU-IBIF/PowerWidget) | `main`, milestone M0 | commit `e87b2ce` |
+| [PowerWidget](https://github.com/CU-IBIF/PowerWidget) | `main`, milestone M0; its database in pull request 5 (added 2026-12-23) | commits `e87b2ce`, `57ff352` |
 | [Reservation Reporting Database](https://github.com/CU-IBIF/ReservationReportingDatabase) (`rrdb`) | `main`, 0.1.0 | commit `4aa51dc` |
 | Facility answers | 2026-12-22 | [Plan §8.1](PLAN.md#81-answered-2026-12-22) |
 

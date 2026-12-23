@@ -21,3 +21,12 @@ metrics:
   snr_median: {tool: MicrotubuleWidget, name: SNR, unit: "", value: value, version: 1, definition: "Median signal-to-noise ratio of the accepted segments", caveat: "Fitted peak divided by the SD of the fit's residuals; agreed on 2026-12-22"}
   hub_sbr_median: {tool: MicrotubuleWidget, name: SBR, unit: "", value: value, version: 1, definition: "Median over accepted segments of the widget's peak divided by background", caveat: "The hub takes the median; the widget stores the segments. Agreed on 2026-12-22"}
   improvement_lateral: {tool: MicrotubuleWidget, name: SR improvement, unit: x, value: value, version: 1, definition: "Width of the same segments without SR divided by with SR; above 1 is sharper", caveat: "The workbook's width ratio is SR / non-SR, below 1 is sharper"}
+  # PowerWidget: the values it tracks itself. Its power in percent of the specified
+  # minimum is left out: it repeats the power and jumps when the specification changes.
+  power_mw:
+    {tool: PowerWidget, name: Laser power (PowerWidget), unit: mW, value: value, version: 1, settings: true,
+     definition: "Mean of the meter's readings without warm-up and readings below the noise floor",
+     caveat: "Compare only at the same set point, plane, and sensor; values typed by hand are charted apart"}
+  cv_pct: {tool: PowerWidget, name: Laser power CV, unit: "%", value: value, version: 1, settings: true, definition: "SD of the readings of one capture divided by their mean", caveat: "Cannot be smaller than the step of the meter allows"}
+  lin_r2: {tool: PowerWidget, name: Laser linearity R², unit: "", value: value, version: 1, definition: "R² of the line of power against set point", caveat: "Needs three or more set points above 0 %"}
+  lin_max_dev_pct: {tool: PowerWidget, name: Laser linearity deviation, unit: "%", value: value, version: 1, definition: "Largest distance from that line, in percent of the power at the highest set point", caveat: ""}

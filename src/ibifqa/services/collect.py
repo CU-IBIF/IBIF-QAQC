@@ -79,8 +79,12 @@ def start_rows(reader: Reader, forms: Forms, task: Record) -> list[Row]:
     asked = form(forms, task)
     rows: list[Row] = []
     assets = same_instrument(reader, str(task.data["asset"]))
-    earlier = [m for m in reader.all("measurement") if m.data.get("asset") in assets]
+    every = [m for m in reader.all("measurement") if m.data.get("asset") in assets]
+    earlier = [m for m in every if not from_widget(m)]
+    filed = {m.data["metric"] for m in every if from_widget(m) and m.data["task"] == task.id}
     for metric, unit in asked.get("lines", {}).items():
+        if metric in filed:
+            continue  # a widget has measured it for this task
         same = [m for m in earlier if m.data.get("metric") == metric and m.data.get("channel")]
         last = max(same, key=lambda m: m.seq).data.get("task") if same else None
         lines = [m.data["channel"] for m in same if m.data.get("task") == last]
@@ -179,6 +183,15 @@ def co2_error(rows: Sequence[Row]) -> float | None:
 
 CO2_ERROR = "CO2 as-found error"
 CO2_REFERENCE = "CO2 independent reference"
+POWER = "Laser power"
+"""What the forms and the Measurements sheet call it."""
+SOURCE = "Source"
+"""Column that says which widget a row of the Measurements sheet comes from."""
+
+
+def from_widget(record: Record) -> bool:
+    """Whether a measurement is a widget's result and not a person's reading (ANA-12)."""
+    return bool((record.data.get(EXTRA) or {}).get(SOURCE))
 
 
 def save_rows(

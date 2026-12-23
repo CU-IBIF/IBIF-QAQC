@@ -34,16 +34,16 @@ STARTS = {GENERAL: "A general programme", IBIF: "The IBIF programme, as an examp
 
 TIERS = ("A", "B", "C", "D")
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-BEADS, FIBRES = "PSFWidget", "MicrotubuleWidget"
-TOOLS = (BEADS, FIBRES)
+BEADS, FIBRES, LASERS = "PSFWidget", "MicrotubuleWidget", "PowerWidget"
+TOOLS = (BEADS, FIBRES, LASERS)
 
 SERVICE = ("MFG", "PRE", "POST")
 """Service visits and the checks around them; the Service page looks after these."""
 RESERVED = frozenset({*SERVICE, "VALID"})
 
 _CHECKS = frozenset({"FAST", "PSF", "PAIR", "MONTH", "OBJ", "SUP", "CO2"})
-_TOOLS = {"FAST": BEADS, "PSF": BEADS, "PAIR": FIBRES}
-_DESTINATIONS = {BEADS: "PSF index", FIBRES: "BPAE pairs"}
+_TOOLS = {"FAST": BEADS, "PSF": BEADS, "PAIR": FIBRES, "MONTH": LASERS}
+_DESTINATIONS = {BEADS: "PSF index", FIBRES: "BPAE pairs", LASERS: "Measurements"}
 
 _CODE = re.compile(r"[A-Z][A-Z0-9]{1,11}")
 _POINT = re.compile(r"[A-Z0-9]+(-[A-Z0-9]+)+")

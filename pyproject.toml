@@ -81,5 +81,5 @@ files = ["src", "tests", "tools"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["onnxruntime", "rapidocr", "pandas", "tifffile", "psfwidget.*", "microtubulewidget.*"]
+module = ["onnxruntime", "rapidocr", "pandas", "tifffile", "psfwidget.*", "microtubulewidget.*", "powerwidget.*"]
 ignore_missing_imports = true
